@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,13 +20,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AppSettings
@@ -43,13 +60,18 @@ import com.example.model.ProviderConfig
 import com.example.model.StudioConstants
 import com.example.ui.components.FieldLabel
 import com.example.ui.components.HintText
+import com.example.ui.components.SectionHeader
 import com.example.ui.components.StickyBottomBar
 import com.example.ui.components.StudioBtnStyle
 import com.example.ui.components.StudioButton
 import com.example.ui.components.StudioCard
+import com.example.ui.components.StudioChoiceChips
 import com.example.ui.components.StudioDropdown
 import com.example.ui.components.StudioTextField
-import java.util.Locale
+import com.example.ui.components.TagChip
+import com.example.ui.theme.OkBg
+import com.example.ui.theme.OkGreen
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -77,7 +99,7 @@ fun SettingsScreen(
     val textProviderOptions = draft.providers.entries.map { it.key to it.value.label }
     val imgProviderOptions = listOf(
         "cloudflare" to "Cloudflare Workers AI",
-        "gemini" to "Gemini Nano Banana (pakai API key Gemini)"
+        "gemini" to "Gemini Nano Banana"
     )
     val qualityOptions = StudioConstants.QUALITY.entries.map { it.key to it.value.label }
     val layoutOptions = StudioConstants.LAYOUT_OPTIONS.entries.map { it.key to it.value }
@@ -102,41 +124,77 @@ fun SettingsScreen(
                 .padding(horizontal = 14.dp, vertical = 16.dp)
         ) {
             StudioCard {
-                Text("Pengaturan", style = MaterialTheme.typography.headlineMedium)
-                FieldLabel("Penyedia AI teks (perancang cerita)")
-                StudioDropdown(
+                SectionHeader(
+                    title = "Penyedia AI Teks",
+                    icon = Icons.Rounded.SmartToy,
+                    subtitle = "Dipakai untuk merancang cerita & mencari ide"
+                )
+                FieldLabel("Penyedia aktif")
+                StudioChoiceChips(
                     selectedKey = draft.provider,
                     options = textProviderOptions,
                     onSelected = { draft = draft.copy(provider = it) },
-                    testTag = "settings_text_provider"
+                    testTagPrefix = "settings_text_provider",
+                    modifier = Modifier.testTag("settings_text_provider")
                 )
 
                 Spacer(Modifier.height(10.dp))
                 draft.providers.forEach { (key, cfg) ->
                     val isOpen = expandedProviders[key] == true
+                    val hasKey = cfg.key.isNotBlank()
+                    val isActive = draft.provider == key
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 10.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(
+                                BorderStroke(
+                                    width = if (isActive) 1.5.dp else 1.dp,
+                                    color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                    else MaterialTheme.colorScheme.outline
+                                ),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { expandedProviders[key] = !isOpen },
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = (if (isOpen) "▾ " else "▸ ") + cfg.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasKey) OkGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                                )
+                                Text(
+                                    text = cfg.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (hasKey) {
+                                    TagChip(text = "Terisi", textColor = OkGreen, bgColor = OkBg)
+                                }
+                            }
+                            Icon(
+                                imageVector = if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (isOpen) "Tutup" else "Buka",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         AnimatedVisibility(visible = isOpen) {
-                            Column(modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)) {
+                            Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
                                 FieldLabel("API key")
                                 StudioTextField(
                                     value = cfg.key,
@@ -165,9 +223,10 @@ fun SettingsScreen(
                                         onSelected = { chosen -> updateProvider(key) { it.copy(model = chosen) } }
                                     )
                                 }
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(10.dp))
                                 StudioButton(
-                                    text = "🔄 Cek daftar model",
+                                    text = "Cek daftar model",
+                                    icon = Icons.Rounded.Refresh,
                                     onClick = { onLoadProviderModels(key, cfg.key.trim(), cfg.baseUrl?.trim()) },
                                     style = StudioBtnStyle.SECONDARY,
                                     small = true
@@ -183,13 +242,18 @@ fun SettingsScreen(
             }
 
             StudioCard {
-                Text("🎨 Generator gambar", style = MaterialTheme.typography.titleMedium)
+                SectionHeader(
+                    title = "Generator Gambar",
+                    icon = Icons.Rounded.Palette,
+                    subtitle = "Pilih mesin ilustrasi AI untuk tiap adegan"
+                )
                 FieldLabel("Penyedia gambar")
-                StudioDropdown(
+                StudioChoiceChips(
                     selectedKey = draft.imageProvider,
                     options = imgProviderOptions,
                     onSelected = { draft = draft.copy(imageProvider = it) },
-                    testTag = "settings_image_provider"
+                    testTagPrefix = "settings_image_provider",
+                    modifier = Modifier.testTag("settings_image_provider")
                 )
 
                 if (draft.imageProvider == "gemini") {
@@ -206,9 +270,10 @@ fun SettingsScreen(
                             onSelected = { chosen -> draft = draft.copy(gimg = draft.gimg.copy(model = chosen)) }
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     StudioButton(
-                        text = "🔄 Cek model gambar",
+                        text = "Cek model gambar",
+                        icon = Icons.Rounded.Refresh,
                         onClick = {
                             val gKey = draft.providers["gemini"]?.key?.trim() ?: ""
                             onLoadGeminiImageModels(gKey)
@@ -224,9 +289,11 @@ fun SettingsScreen(
                         }
                     )
                 } else {
-                    Spacer(Modifier.height(12.dp))
-                    Text("Cloudflare Workers AI", style = MaterialTheme.typography.titleMedium)
-                    FieldLabel("Account ID")
+                    HorizontalDivider(
+                        modifier = Modifier.padding(top = 14.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                    )
+                    FieldLabel("Account ID (Cloudflare)")
                     StudioTextField(
                         value = draft.cf.accountId,
                         onValueChange = { v -> draft = draft.copy(cf = draft.cf.copy(accountId = v)) },
@@ -267,9 +334,10 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 StudioButton(
-                    text = "🧪 Uji generator gambar",
+                    text = "Uji generator gambar",
+                    icon = Icons.Rounded.Science,
                     onClick = { onTestImage(draft) },
                     style = StudioBtnStyle.SECONDARY,
                     small = true,
@@ -278,54 +346,39 @@ fun SettingsScreen(
             }
 
             StudioCard {
-                Text("🎬 Render", style = MaterialTheme.typography.titleMedium)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        FieldLabel("Kualitas")
-                        StudioDropdown(
-                            selectedKey = draft.quality,
-                            options = qualityOptions,
-                            onSelected = { draft = draft.copy(quality = it) }
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        FieldLabel("Tata letak gambar")
-                        StudioDropdown(
-                            selectedKey = draft.layout,
-                            options = layoutOptions,
-                            onSelected = { draft = draft.copy(layout = it) }
-                        )
-                    }
-                }
+                SectionHeader(
+                    title = "Pengaturan Render",
+                    icon = Icons.Rounded.MovieFilter,
+                    subtitle = "Resolusi, tata letak frame, kartu judul, & audio"
+                )
+                FieldLabel("Kualitas")
+                StudioChoiceChips(
+                    selectedKey = draft.quality,
+                    options = qualityOptions,
+                    onSelected = { draft = draft.copy(quality = it) }
+                )
 
+                FieldLabel("Tata letak gambar")
+                StudioChoiceChips(
+                    selectedKey = draft.layout,
+                    options = layoutOptions,
+                    onSelected = { draft = draft.copy(layout = it) }
+                )
+
+                Spacer(Modifier.height(14.dp))
+                SettingToggleRow(
+                    title = "Kartu judul pembuka animasi",
+                    subtitle = "Durasi ±2 detik di awal video",
+                    checked = draft.intro,
+                    onCheckedChange = { draft = draft.copy(intro = it) }
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { draft = draft.copy(intro = !draft.intro) },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = draft.intro,
-                        onCheckedChange = { draft = draft.copy(intro = it) }
-                    )
-                    Text("Kartu judul pembuka animasi (±2 dtk)", style = MaterialTheme.typography.bodyMedium)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { draft = draft.copy(outro = !draft.outro) },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = draft.outro,
-                        onCheckedChange = { draft = draft.copy(outro = it) }
-                    )
-                    Text("Kartu penutup animasi (±2 dtk)", style = MaterialTheme.typography.bodyMedium)
-                }
+                SettingToggleRow(
+                    title = "Kartu penutup animasi",
+                    subtitle = "Durasi ±2 detik di akhir video",
+                    checked = draft.outro,
+                    onCheckedChange = { draft = draft.copy(outro = it) }
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -354,7 +407,15 @@ fun SettingsScreen(
                     placeholder = "@channelku"
                 )
 
-                FieldLabel(String.format(Locale.US, "Volume musik latar: %.2f", draft.musicVolume))
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FieldLabel("Volume musik latar", modifier = Modifier.padding(top = 0.dp, bottom = 0.dp))
+                    TagChip(text = "${(draft.musicVolume * 100).roundToInt()}%")
+                }
                 Slider(
                     value = draft.musicVolume,
                     onValueChange = { v ->
@@ -371,6 +432,7 @@ fun SettingsScreen(
                 ) {
                     StudioButton(
                         text = if (hasCustomFont) "Ganti font" else "Unggah font",
+                        icon = Icons.Rounded.FontDownload,
                         onClick = { fontPicker.launch(arrayOf("*/*")) },
                         style = StudioBtnStyle.SECONDARY,
                         small = true
@@ -383,6 +445,7 @@ fun SettingsScreen(
         StickyBottomBar {
             StudioButton(
                 text = "Simpan pengaturan",
+                icon = Icons.Rounded.Save,
                 onClick = {
                     val trimmedProviders = draft.providers.mapValues { (_, v) ->
                         v.copy(
@@ -409,6 +472,45 @@ fun SettingsScreen(
                 style = StudioBtnStyle.PRIMARY,
                 testTag = "save_settings_button",
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onCheckedChange(!checked) }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange
             )
         }
     }

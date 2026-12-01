@@ -18,6 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +45,7 @@ import com.example.ui.components.GoldAccentCard
 import com.example.ui.components.HintText
 import com.example.ui.components.InlineAudioPlayer
 import com.example.ui.components.PreBox
+import com.example.ui.components.SectionHeader
 import com.example.ui.components.StickyBottomBar
 import com.example.ui.components.StudioBtnStyle
 import com.example.ui.components.StudioButton
@@ -43,6 +53,7 @@ import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioTextField
 import com.example.ui.components.TagChip
 import com.example.ui.components.copyToClipboard
+import com.example.ui.theme.OkBg
 import com.example.ui.theme.OkGreen
 import java.io.File
 import java.util.Locale
@@ -90,18 +101,16 @@ fun VoiceScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .widthIn(max = 760.dp)
+                .widthIn(max = 800.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 16.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             StudioCard {
-                Text("Naskah narasi", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Rekam / buat suaramu dari naskah ini (rekam sendiri atau pakai alat text-to-speech), lalu unggah.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                SectionHeader(
+                    title = "Naskah Narasi",
+                    subtitle = "Rekam suara atau gunakan text-to-speech, lalu unggah",
+                    icon = Icons.Rounded.Mic
                 )
                 FieldLabel("🎙 Arahan narator")
                 PreBox(plan.narrator.ifBlank { "-" })
@@ -111,6 +120,7 @@ fun VoiceScreen(
                 StudioButton(
                     text = "Salin naskah",
                     onClick = { copyToClipboard(context, fullScript, onCopied) },
+                    icon = Icons.Rounded.ContentCopy,
                     style = StudioBtnStyle.SECONDARY,
                     small = true,
                     testTag = "copy_full_script_button"
@@ -118,14 +128,12 @@ fun VoiceScreen(
             }
 
             StudioCard {
-                Text("Opsi A · Satu file narasi penuh", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Unggah satu audio utuh. Aplikasi membagi otomatis ke tiap adegan memakai jeda suara terdekat.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                SectionHeader(
+                    title = "Opsi A · Audio Narasi Penuh",
+                    subtitle = "Unggah 1 file audio, aplikasi membagi otomatis lewat jeda suara",
+                    icon = Icons.Rounded.AudioFile
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -133,6 +141,7 @@ fun VoiceScreen(
                     StudioButton(
                         text = if (project.fullAudio != null) "Ganti file" else "Unggah audio penuh",
                         onClick = { fullAudioPicker.launch(arrayOf("audio/*", "video/*")) },
+                        icon = Icons.Rounded.UploadFile,
                         style = StudioBtnStyle.GOLD,
                         small = true,
                         testTag = "upload_full_audio_button"
@@ -141,6 +150,7 @@ fun VoiceScreen(
                         StudioButton(
                             text = "Hapus",
                             onClick = onDeleteFullAudio,
+                            icon = Icons.Rounded.DeleteOutline,
                             style = StudioBtnStyle.DANGER,
                             small = true,
                             testTag = "delete_full_audio_button"
@@ -177,7 +187,7 @@ fun VoiceScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -188,26 +198,21 @@ fun VoiceScreen(
                                 val parsed = cutInputs.map { (it.toDoubleOrNull() ?: 1.5).coerceAtLeast(1.2) }
                                 onSaveAudioCuts(parsed)
                             },
+                            icon = Icons.Rounded.Save,
                             style = StudioBtnStyle.PRIMARY,
                             small = true,
                             testTag = "save_cuts_button"
                         )
-                        Text(
-                            text = String.format(Locale.US, "Total %.1f dtk", totalCutDur),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        TagChip(String.format(Locale.US, "Total %.1f dtk", totalCutDur))
                     }
                 }
             }
 
             StudioCard {
-                Text("Opsi B · Audio per adegan", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Lebih presisi. Audio per adegan menggantikan Opsi A untuk adegan tersebut.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                SectionHeader(
+                    title = "Opsi B · Audio Per Adegan",
+                    subtitle = "Lebih presisi. Menggantikan Opsi A untuk adegan tersebut",
+                    icon = Icons.Rounded.GraphicEq
                 )
             }
 
@@ -215,16 +220,17 @@ fun VoiceScreen(
                 val sceneFile = sc.audio?.let { File(mediaDir, it) }?.takeIf { it.exists() }
                 GoldAccentCard {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "${idx + 1}. ${sc.title}",
                             style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f)
                         )
                         if (sceneFile != null) {
-                            TagChip("✓ audio", textColor = OkGreen)
+                            TagChip("✓ Audio Siap", textColor = OkGreen, bgColor = OkBg)
                         }
                     }
                     PreBox(sc.narration)
@@ -235,6 +241,7 @@ fun VoiceScreen(
                         StudioButton(
                             text = "Salin",
                             onClick = { copyToClipboard(context, sc.narration, onCopied) },
+                            icon = Icons.Rounded.ContentCopy,
                             style = StudioBtnStyle.SECONDARY,
                             small = true
                         )
@@ -244,6 +251,7 @@ fun VoiceScreen(
                                 pendingSceneId = sc.id
                                 sceneAudioPicker.launch(arrayOf("audio/*", "video/*"))
                             },
+                            icon = Icons.Rounded.UploadFile,
                             style = StudioBtnStyle.GOLD,
                             small = true,
                             testTag = "upload_scene_audio_${sc.id}"
@@ -252,6 +260,7 @@ fun VoiceScreen(
                             StudioButton(
                                 text = "Hapus",
                                 onClick = { onDeleteSceneAudio(sc.id) },
+                                icon = Icons.Rounded.DeleteOutline,
                                 style = StudioBtnStyle.DANGER,
                                 small = true
                             )
@@ -266,8 +275,9 @@ fun VoiceScreen(
 
         StickyBottomBar {
             StudioButton(
-                text = "Lanjut ke gambar →",
+                text = "Lanjut ke gambar",
                 onClick = onNextImages,
+                icon = Icons.AutoMirrored.Rounded.ArrowForward,
                 style = StudioBtnStyle.PRIMARY,
                 testTag = "next_images_button",
                 modifier = Modifier.fillMaxWidth()

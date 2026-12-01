@@ -1,35 +1,65 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.ScenePlan
 import com.example.model.StoryCharacter
 import com.example.model.StoryPlan
 import com.example.model.StudioConstants
 import com.example.model.wordsOf
+import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.FieldLabel
 import com.example.ui.components.GoldAccentCard
 import com.example.ui.components.HintText
+import com.example.ui.components.SectionHeader
 import com.example.ui.components.StickyBottomBar
 import com.example.ui.components.StudioBtnStyle
 import com.example.ui.components.StudioButton
@@ -39,6 +69,7 @@ import com.example.ui.components.StudioTextField
 import com.example.ui.components.TagChip
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlanScreen(
     plan: StoryPlan,
@@ -53,6 +84,7 @@ fun PlanScreen(
         mutableStateOf(plan.characters.joinToString("\n") { "${it.name} | ${it.look}" })
     }
     var revisionText by remember { mutableStateOf("") }
+    val expandedFxMap = remember { mutableStateMapOf<Int, Boolean>() }
 
     fun parseChars(raw: String): List<StoryCharacter> {
         return raw.lines()
@@ -86,13 +118,44 @@ fun PlanScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .widthIn(max = 760.dp)
+                .widthIn(max = 800.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 16.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
+            // Compact summary header card
             StudioCard {
-                Text("Rancangan", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = plan.title.ifBlank { "Rancangan Cerita" },
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                if (plan.logline.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = plan.logline,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TagChip("${plan.scenes.size} adegan")
+                    TagChip(String.format(Locale.US, "±%.0f detik", totalDur))
+                    TagChip("$totalWords kata narasi")
+                    StudioConstants.THEMES[plan.theme]?.let { TagChip("Tema: ${it.label}") }
+                    StudioConstants.IMG_STYLES[plan.style.key]?.let { TagChip(it.label) }
+                }
+            }
+
+            CollapsibleSection(
+                title = "Detail Rancangan & Gaya",
+                subtitle = "Judul, tema motion graphic, gaya gambar, narator",
+                icon = Icons.Rounded.EditNote,
+                initiallyExpanded = false
+            ) {
                 FieldLabel("Judul")
                 StudioTextField(
                     value = plan.title,
@@ -146,20 +209,14 @@ fun PlanScreen(
                     onValueChange = { onPlanDraftChanged(plan.copy(narrator = it)) },
                     minLines = 2
                 )
-                HintText(
-                    String.format(
-                        Locale.US,
-                        "%d adegan · ±%.0f detik · %d kata narasi",
-                        plan.scenes.size, totalDur, totalWords
-                    )
-                )
             }
 
-            StudioCard {
-                Text(
-                    text = "Tokoh tetap (agar wajah & pakaian konsisten)",
-                    style = MaterialTheme.typography.titleMedium
-                )
+            CollapsibleSection(
+                title = "Tokoh Tetap",
+                subtitle = "${plan.characters.size} tokoh agar wajah & pakaian konsisten",
+                icon = Icons.Rounded.Groups,
+                initiallyExpanded = false
+            ) {
                 HintText("Format per baris: Nama | deskripsi bahasa Inggris")
                 Spacer(Modifier.height(6.dp))
                 StudioTextField(
@@ -181,6 +238,7 @@ fun PlanScreen(
 
                 var durStr by remember(idx, sc.duration) { mutableStateOf(sc.duration.toString()) }
                 var charsField by remember(idx, sc.characters) { mutableStateOf(sc.characters.joinToString(", ")) }
+                val fxExpanded = expandedFxMap[idx] == true
 
                 GoldAccentCard {
                     Row(
@@ -190,13 +248,31 @@ fun PlanScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text("Adegan ${idx + 1}", style = MaterialTheme.typography.titleMedium)
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Text(
+                                text = sc.title.ifBlank { "Adegan ${idx + 1}" },
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
                             TagChip(sc.mood)
                         }
-                        StudioButton(
-                            text = "Hapus",
+                        IconButton(
                             onClick = {
                                 if (plan.scenes.size <= 1) {
                                     onToastError("Minimal 1 adegan")
@@ -205,10 +281,14 @@ fun PlanScreen(
                                     onPlanDraftChanged(plan.copy(scenes = list))
                                 }
                             },
-                            style = StudioBtnStyle.DANGER,
-                            small = true,
-                            testTag = "delete_scene_$idx"
-                        )
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Hapus adegan",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
 
                     FieldLabel("Judul adegan")
@@ -221,7 +301,7 @@ fun PlanScreen(
                     StudioTextField(
                         value = sc.narration,
                         onValueChange = { updateScene { s -> s.copy(narration = it) } },
-                        minLines = 3
+                        minLines = 2
                     )
 
                     FieldLabel("Teks layar (*kata* = disorot)")
@@ -237,103 +317,147 @@ fun PlanScreen(
                         minLines = 3
                     )
 
-                    FieldLabel("Tokoh di adegan (pisah koma)")
-                    StudioTextField(
-                        value = charsField,
-                        onValueChange = { raw ->
-                            charsField = raw
-                            val list = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                            updateScene { s -> s.copy(characters = list) }
-                        }
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { expandedFxMap[idx] = !fxExpanded },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            FieldLabel("Efek animasi 1")
-                            StudioDropdown(
-                                selectedKey = sc.fx.getOrElse(0) { "" },
-                                options = fxOptions,
-                                onSelected = { f1 ->
-                                    val f2 = sc.fx.getOrElse(1) { "" }
-                                    updateScene { s -> s.copy(fx = listOf(f1, f2).filter { it.isNotEmpty() }) }
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MovieFilter,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Efek, Kamera, Transisi & Durasi (${sc.duration}s)",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            FieldLabel("Efek animasi 2")
-                            StudioDropdown(
-                                selectedKey = sc.fx.getOrElse(1) { "" },
-                                options = fxOptions,
-                                onSelected = { f2 ->
-                                    val f1 = sc.fx.getOrElse(0) { "" }
-                                    updateScene { s -> s.copy(fx = listOf(f1, f2).filter { it.isNotEmpty() }) }
+                                Icon(
+                                    imageVector = if (fxExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (fxExpanded) "Tutup" else "Buka",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            AnimatedVisibility(visible = fxExpanded) {
+                                Column {
+                                    FieldLabel("Tokoh di adegan (pisah koma)")
+                                    StudioTextField(
+                                        value = charsField,
+                                        onValueChange = { raw ->
+                                            charsField = raw
+                                            val list = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                                            updateScene { s -> s.copy(characters = list) }
+                                        }
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FieldLabel("Efek animasi 1")
+                                            StudioDropdown(
+                                                selectedKey = sc.fx.getOrElse(0) { "" },
+                                                options = fxOptions,
+                                                onSelected = { f1 ->
+                                                    val f2 = sc.fx.getOrElse(1) { "" }
+                                                    updateScene { s -> s.copy(fx = listOf(f1, f2).filter { it.isNotEmpty() }) }
+                                                }
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FieldLabel("Efek animasi 2")
+                                            StudioDropdown(
+                                                selectedKey = sc.fx.getOrElse(1) { "" },
+                                                options = fxOptions,
+                                                onSelected = { f2 ->
+                                                    val f1 = sc.fx.getOrElse(0) { "" }
+                                                    updateScene { s -> s.copy(fx = listOf(f1, f2).filter { it.isNotEmpty() }) }
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FieldLabel("Warna suasana")
+                                            StudioDropdown(
+                                                selectedKey = sc.grade,
+                                                options = gradeOptions,
+                                                onSelected = { updateScene { s -> s.copy(grade = it) } }
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FieldLabel("Lencana teks (maks 3 kata)")
+                                            StudioTextField(
+                                                value = sc.callout,
+                                                onValueChange = { updateScene { s -> s.copy(callout = it) } },
+                                                placeholder = "misal: 3 hari"
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FieldLabel("Kamera")
+                                            StudioDropdown(
+                                                selectedKey = sc.camera,
+                                                options = cameraOptions,
+                                                onSelected = { updateScene { s -> s.copy(camera = it) } }
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FieldLabel("Transisi → berikutnya")
+                                            StudioDropdown(
+                                                selectedKey = sc.transition,
+                                                options = transitionOptions,
+                                                onSelected = { updateScene { s -> s.copy(transition = it) } }
+                                            )
+                                        }
+                                    }
+
+                                    FieldLabel("Durasi (dtk)")
+                                    StudioTextField(
+                                        value = durStr,
+                                        onValueChange = { raw ->
+                                            durStr = raw
+                                            raw.toDoubleOrNull()?.let { d ->
+                                                updateScene { s -> s.copy(duration = d) }
+                                            }
+                                        }
+                                    )
                                 }
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            FieldLabel("Warna suasana")
-                            StudioDropdown(
-                                selectedKey = sc.grade,
-                                options = gradeOptions,
-                                onSelected = { updateScene { s -> s.copy(grade = it) } }
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            FieldLabel("Lencana teks (maks 3 kata)")
-                            StudioTextField(
-                                value = sc.callout,
-                                onValueChange = { updateScene { s -> s.copy(callout = it) } },
-                                placeholder = "misal: 3 hari"
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            FieldLabel("Kamera")
-                            StudioDropdown(
-                                selectedKey = sc.camera,
-                                options = cameraOptions,
-                                onSelected = { updateScene { s -> s.copy(camera = it) } }
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            FieldLabel("Transisi → berikutnya")
-                            StudioDropdown(
-                                selectedKey = sc.transition,
-                                options = transitionOptions,
-                                onSelected = { updateScene { s -> s.copy(transition = it) } }
-                            )
-                        }
-                    }
-
-                    FieldLabel("Durasi (dtk)")
-                    StudioTextField(
-                        value = durStr,
-                        onValueChange = { raw ->
-                            durStr = raw
-                            raw.toDoubleOrNull()?.let { d ->
-                                updateScene { s -> s.copy(duration = d) }
                             }
                         }
-                    )
+                    }
                 }
             }
 
             StudioButton(
-                text = "+ Tambah adegan",
+                text = "Tambah adegan",
                 onClick = {
                     val newId = plan.scenes.size + 1
                     val newList = plan.scenes + ScenePlan(
@@ -346,6 +470,7 @@ fun PlanScreen(
                     )
                     onPlanDraftChanged(plan.copy(scenes = newList))
                 },
+                icon = Icons.Rounded.Add,
                 style = StudioBtnStyle.SECONDARY,
                 testTag = "add_scene_button",
                 modifier = Modifier
@@ -354,8 +479,12 @@ fun PlanScreen(
             )
 
             StudioCard {
-                Text("Revisi dengan AI", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
+                SectionHeader(
+                    title = "Revisi dengan AI",
+                    subtitle = "Minta AI mengubah alur, hook, atau adegan",
+                    icon = Icons.Rounded.AutoFixHigh
+                )
+                Spacer(Modifier.height(10.dp))
                 StudioTextField(
                     value = revisionText,
                     onValueChange = { revisionText = it },
@@ -365,8 +494,9 @@ fun PlanScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 StudioButton(
-                    text = "🔁 Revisi",
+                    text = "Revisi dengan AI",
                     onClick = { onReviseWithAi(currentPlanWithChars(), revisionText) },
+                    icon = Icons.Rounded.AutoFixHigh,
                     style = StudioBtnStyle.GOLD,
                     small = true,
                     testTag = "revise_ai_button"
@@ -376,14 +506,16 @@ fun PlanScreen(
 
         StickyBottomBar {
             StudioButton(
-                text = "💾 Simpan",
+                text = "Simpan",
                 onClick = { onSavePlan(currentPlanWithChars()) },
+                icon = Icons.Rounded.Save,
                 style = StudioBtnStyle.SECONDARY,
                 testTag = "save_plan_button"
             )
             StudioButton(
-                text = "Lanjut ke narasi →",
+                text = "Lanjut ke narasi",
                 onClick = { onNextVoice(currentPlanWithChars()) },
+                icon = Icons.AutoMirrored.Rounded.ArrowForward,
                 style = StudioBtnStyle.PRIMARY,
                 testTag = "next_voice_button",
                 modifier = Modifier.weight(1f)
