@@ -1,0 +1,6 @@
+{
+  "name": "Studio Cerita",
+  "description": "Pembuat video story telling vertikal 9:16 otomatis dengan AI, narasi suara, ilustrasi konsisten, dan motion graphic.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
