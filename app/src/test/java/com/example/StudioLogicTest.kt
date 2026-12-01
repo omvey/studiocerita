@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.media.AudioProcessor
 import com.example.model.ScenePlan
 import com.example.model.StoryCharacter
 import com.example.model.StoryPlan
@@ -53,5 +54,29 @@ class StudioLogicTest {
         assertTrue(prompt.contains("deep blue and amber"))
         assertTrue(prompt.contains("watercolor children's storybook"))
         assertTrue(prompt.contains("no text, no letters, no watermark"))
+    }
+
+    @Test
+    fun `tts voices and theme styles are complete`() {
+        assertEquals(setOf("female", "male"), StudioConstants.TTS_VOICES.keys)
+        assertEquals("Perempuan", StudioConstants.TTS_VOICES["female"]?.first)
+        assertEquals("Laki-laki", StudioConstants.TTS_VOICES["male"]?.first)
+        StudioConstants.THEMES.keys.forEach { themeKey ->
+            assertTrue(
+                "Missing voice style for $themeKey",
+                !StudioConstants.THEME_VOICE_STYLES[themeKey].isNullOrBlank()
+            )
+        }
+    }
+
+    @Test
+    fun `wrapPcmAsWav produces valid RIFF header`() {
+        val pcm = ByteArray(4800) { (it % 127).toByte() }
+        val wav = AudioProcessor.wrapPcmAsWav(pcm, sampleRate = 24000, channels = 1, bitsPerSample = 16)
+        assertEquals(44 + pcm.size, wav.size)
+        assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
+        assertEquals("fmt ", String(wav, 12, 4, Charsets.US_ASCII))
+        assertEquals("data", String(wav, 36, 4, Charsets.US_ASCII))
     }
 }

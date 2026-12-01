@@ -19,8 +19,113 @@ import kotlin.math.sqrt
 
 object AudioProcessor {
 
+    fun wrapPcmAsWav(
+        pcmBytes: ByteArray,
+        sampleRate: Int = 24000,
+        channels: Int = 1,
+        bitsPerSample: Int = 16
+    ): ByteArray {
+        val dataLen = pcmBytes.size
+        val byteRate = sampleRate * channels * (bitsPerSample / 8)
+        val blockAlign = channels * (bitsPerSample / 8)
+        val out = ByteArray(44 + dataLen)
+
+        fun writeAscii(offset: Int, s: String) {
+            for (i in s.indices) out[offset + i] = s[i].code.toByte()
+        }
+        fun writeIntLE(offset: Int, v: Int) {
+            out[offset] = (v and 0xFF).toByte()
+            out[offset + 1] = ((v ushr 8) and 0xFF).toByte()
+            out[offset + 2] = ((v ushr 16) and 0xFF).toByte()
+            out[offset + 3] = ((v ushr 24) and 0xFF).toByte()
+        }
+        fun writeShortLE(offset: Int, v: Int) {
+            out[offset] = (v and 0xFF).toByte()
+            out[offset + 1] = ((v ushr 8) and 0xFF).toByte()
+        }
+
+        writeAscii(0, "RIFF")
+        writeIntLE(4, 36 + dataLen)
+        writeAscii(8, "WAVE")
+        writeAscii(12, "fmt ")
+        writeIntLE(16, 16)
+        writeShortLE(20, 1) // PCM
+        writeShortLE(22, channels)
+        writeIntLE(24, sampleRate)
+        writeIntLE(28, byteRate)
+        writeShortLE(32, blockAlign)
+        writeShortLE(34, bitsPerSample)
+        writeAscii(36, "data")
+        writeIntLE(40, dataLen)
+        System.arraycopy(pcmBytes, 0, out, 44, dataLen)
+        return out
+    }
+
+    private data class WavInfo(
+        val audioFormat: Int,
+        val channels: Int,
+        val sampleRate: Int,
+        val bitsPerSample: Int,
+        val dataOffset: Int,
+        val dataSize: Int
+    )
+
+    private fun parseWavHeader(bytes: ByteArray): WavInfo? {
+        if (bytes.size < 44) return null
+        fun ascii(off: Int, len: Int) = String(bytes, off, len, Charsets.US_ASCII)
+        if (ascii(0, 4) != "RIFF" || ascii(8, 4) != "WAVE") return null
+
+        fun u16(off: Int): Int = (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
+        fun u32(off: Int): Int =
+            (bytes[off].toInt() and 0xFF) or
+                ((bytes[off + 1].toInt() and 0xFF) shl 8) or
+                ((bytes[off + 2].toInt() and 0xFF) shl 16) or
+                ((bytes[off + 3].toInt() and 0xFF) shl 24)
+
+        var pos = 12
+        var fmtFound = false
+        var audioFormat = 1
+        var channels = 1
+        var sampleRate = 24000
+        var bitsPerSample = 16
+        var dataOffset = -1
+        var dataSize = 0
+
+        while (pos + 8 <= bytes.size) {
+            val id = ascii(pos, 4)
+            val size = u32(pos + 4).coerceAtLeast(0)
+            val bodyStart = pos + 8
+            if (id == "fmt " && bodyStart + 16 <= bytes.size) {
+                audioFormat = u16(bodyStart)
+                channels = u16(bodyStart + 2)
+                sampleRate = u32(bodyStart + 4)
+                bitsPerSample = u16(bodyStart + 14)
+                fmtFound = true
+            } else if (id == "data") {
+                dataOffset = bodyStart
+                dataSize = min(size, bytes.size - bodyStart).coerceAtLeast(0)
+                break
+            }
+            val next = bodyStart + size + (size and 1)
+            if (next <= pos) break
+            pos = next
+        }
+        if (!fmtFound || dataOffset < 0 || channels <= 0 || sampleRate <= 0) return null
+        return WavInfo(audioFormat, channels, sampleRate, bitsPerSample, dataOffset, dataSize)
+    }
+
     fun mediaDuration(file: File): Double {
         if (!file.exists()) return 0.0
+        if (file.extension.equals("wav", ignoreCase = true) && file.length() in 44L..(64L * 1024L * 1024L)) {
+            try {
+                val info = parseWavHeader(file.readBytes())
+                if (info != null && info.audioFormat == 1 && info.bitsPerSample > 0) {
+                    val bytesPerSec = info.sampleRate.toDouble() * info.channels * (info.bitsPerSample / 8.0)
+                    if (bytesPerSec > 0.0) return info.dataSize / bytesPerSec
+                }
+            } catch (_: Exception) {
+            }
+        }
         val mmr = MediaMetadataRetriever()
         return try {
             mmr.setDataSource(file.absolutePath)
@@ -167,6 +272,60 @@ object AudioProcessor {
         takeSec: Double,
         targetRate: Int = 44100
     ): ShortArray {
+        if (file.extension.equals("wav", ignoreCase = true) && file.length() in 44L..(64L * 1024L * 1024L)) {
+            try {
+                val bytes = file.readBytes()
+                val info = parseWavHeader(bytes)
+                if (info != null && info.audioFormat == 1 && info.bitsPerSample == 16) {
+                    val bytesPerFrame = info.channels * 2
+                    val totalFrames = info.dataSize / bytesPerFrame
+                    if (totalFrames > 0) {
+                        val startFrame = (startSec * info.sampleRate).toInt().coerceIn(0, totalFrames)
+                        val takeFrames = (takeSec * info.sampleRate).toInt().coerceAtLeast(1)
+                        val endFrame = min(totalFrames, startFrame + takeFrames)
+                        val srcFrames = (endFrame - startFrame).coerceAtLeast(0)
+                        if (srcFrames == 0) return ShortArray(0)
+
+                        val leftList = ShortArray(srcFrames)
+                        val rightList = ShortArray(srcFrames)
+                        for (f in 0 until srcFrames) {
+                            val base = info.dataOffset + (startFrame + f) * bytesPerFrame
+                            val l = ((bytes[base].toInt() and 0xFF) or (bytes[base + 1].toInt() shl 8)).toShort()
+                            val r = if (info.channels == 1) {
+                                l
+                            } else {
+                                ((bytes[base + 2].toInt() and 0xFF) or (bytes[base + 3].toInt() shl 8)).toShort()
+                            }
+                            leftList[f] = l
+                            rightList[f] = r
+                        }
+                        if (info.sampleRate == targetRate) {
+                            val out = ShortArray(srcFrames * 2)
+                            for (i in 0 until srcFrames) {
+                                out[i * 2] = leftList[i]
+                                out[i * 2 + 1] = rightList[i]
+                            }
+                            return out
+                        }
+                        val ratio = info.sampleRate.toDouble() / targetRate.toDouble()
+                        val outFrames = (srcFrames / ratio).toInt().coerceAtLeast(1)
+                        val out = ShortArray(outFrames * 2)
+                        for (i in 0 until outFrames) {
+                            val srcPos = i * ratio
+                            val i0 = srcPos.toInt().coerceIn(0, srcFrames - 1)
+                            val i1 = (i0 + 1).coerceIn(0, srcFrames - 1)
+                            val frac = srcPos - i0
+                            out[i * 2] = (leftList[i0] * (1.0 - frac) + leftList[i1] * frac).toInt()
+                                .coerceIn(-32768, 32767).toShort()
+                            out[i * 2 + 1] = (rightList[i0] * (1.0 - frac) + rightList[i1] * frac).toInt()
+                                .coerceIn(-32768, 32767).toShort()
+                        }
+                        return out
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {

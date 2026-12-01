@@ -216,6 +216,24 @@ Balas HANYA JSON dengan struktur:
  "scenes":[{"title":"judul adegan","narration":"teks narasi","headline":"teks *layar*","image_prompt":"...",
    "characters":["Raka"],"camera":"zoom_in","transition":"fade","mood":"tegang","duration":3.5,
    "fx":["fireflies"],"grade":"night","callout":""}]}"""
+
+    val TTS_VOICES = linkedMapOf(
+        "female" to ("Perempuan" to "Kore"),
+        "male" to ("Laki-laki" to "Orus")
+    )
+
+    val THEME_VOICE_STYLES = mapOf(
+        "dongeng" to "hangat, lembut, ekspresif, dan memikat seperti pendongeng cerita",
+        "petualangan" to "bersemangat, dinamis, bertenaga, dan penuh rasa ingin tahu",
+        "misteri" to "tenang, penuh teka-teki, sedikit tertahan, dan membangun rasa penasaran",
+        "horor" to "mencekam, rendah, lambat, tegang, dan bernuansa menyeramkan",
+        "romansa" to "lembut, hangat, intim, dan penuh perasaan tulus",
+        "komedi" to "ceria, ringan, ekspresif, dan jenaka",
+        "scifi" to "tegas, jernih, modern, dan bernuansa futuristik",
+        "inspiratif" to "tulus, menyentuh hati, optimis, dan membangkitkan semangat",
+        "melankolis" to "sendu, pelan, halus, dan penuh empati emosional",
+        "sejarah" to "berwibawa, tenang, mantap, dan bergaya dokumenter"
+    )
 }
 
 data class ProviderConfig(
@@ -333,7 +351,8 @@ data class ProjectData(
     val fullAudio: String? = null,
     val bgm: String? = null,
     val refImage: String? = null,
-    val seed: Int = 1
+    val seed: Int = 1,
+    val ttsVoice: String = "female"
 )
 
 data class ProjectSummary(

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import com.example.data.StudioRepository
+import com.example.media.AudioProcessor
 import com.example.model.AiException
 import com.example.model.AppSettings
 import com.example.model.ProjectData
@@ -645,5 +646,187 @@ class AiService(private val repo: StudioRepository) {
         img.recycle()
         val model = if (settings.imageProvider == "gemini") settings.gimg.model else settings.cf.model
         return ImageTestResult(size, sec, model)
+    }
+
+    data class TtsAudioResult(val bytes: ByteArray, val extension: String)
+
+    fun geminiTts(
+        settings: AppSettings,
+        narration: String,
+        theme: String,
+        narratorCue: String,
+        sceneMood: String,
+        voiceGender: String
+    ): TtsAudioResult {
+        val key = settings.providers["gemini"]?.key?.trim() ?: ""
+        if (key.isEmpty()) {
+            throw AiException("API key Google Gemini belum diisi di ⚙ Pengaturan (dibutuhkan untuk fitur TTS).")
+        }
+        val cleanText = narration.trim()
+        if (cleanText.isEmpty()) {
+            throw AiException("Teks narasi adegan kosong.")
+        }
+
+        val voiceName = StudioConstants.TTS_VOICES[voiceGender]?.second ?: "Kore"
+        val themeLabel = StudioConstants.THEMES[theme]?.label ?: theme.ifBlank { "Dongeng" }
+        val themeStyle = StudioConstants.THEME_VOICE_STYLES[theme]
+            ?: StudioConstants.THEME_VOICE_STYLES["dongeng"]!!
+
+        val prompt = buildString {
+            appendLine("Bacakan teks narasi berikut dalam bahasa Indonesia yang fasih, alami, dan jelas.")
+            appendLine("Tema cerita: $themeLabel. Gaya bicara: $themeStyle.")
+            if (sceneMood.isNotBlank()) appendLine("Suasana adegan: $sceneMood.")
+            if (narratorCue.isNotBlank()) appendLine("Arahan narator: $narratorCue.")
+            append("Bacakan HANYA kalimat di bawah ini tanpa menambahkan kata pengantar atau komentar apa pun:\n\n$cleanText")
+        }
+
+        val defaultModels = listOf("gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview")
+        return callTtsWithModel(
+            key = key,
+            prompt = prompt,
+            voiceName = voiceName,
+            model = defaultModels.first(),
+            fallbackModels = defaultModels.drop(1),
+            discoveredFallback = false
+        )
+    }
+
+    private fun callTtsWithModel(
+        key: String,
+        prompt: String,
+        voiceName: String,
+        model: String,
+        fallbackModels: List<String>,
+        discoveredFallback: Boolean
+    ): TtsAudioResult {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+        val speechCfg = JSONObject().apply {
+            put("languageCode", "id-ID")
+            put("voiceConfig", JSONObject().apply {
+                put("prebuiltVoiceConfig", JSONObject().apply {
+                    put("voiceName", voiceName)
+                })
+            })
+        }
+        val genCfg = JSONObject().apply {
+            put("responseModalities", JSONArray().put("AUDIO"))
+            put("speechConfig", speechCfg)
+        }
+        val body = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+            }))
+            put("generationConfig", genCfg)
+        }
+
+        var statusCode = 0
+        var respText = ""
+        for (attempt in 0 until 4) {
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("x-goog-api-key", key)
+                .post(body.toString().toRequestBody(jsonMedia))
+                .build()
+            try {
+                client.newCall(req).execute().use { resp ->
+                    statusCode = resp.code
+                    respText = resp.body?.string() ?: ""
+                }
+            } catch (e: IOException) {
+                if (attempt < 2) {
+                    Thread.sleep(3000L * (attempt + 1))
+                    continue
+                }
+                throw AiException("Koneksi TTS ke Gemini gagal: ${e.message}")
+            }
+
+            if (statusCode in listOf(429, 500, 502, 503, 504) && attempt < 3) {
+                Thread.sleep(5000L * (attempt + 1))
+                continue
+            }
+            val low = respText.lowercase()
+            if (statusCode == 400 && ("language" in low || "unknown name" in low) && speechCfg.has("languageCode")) {
+                speechCfg.remove("languageCode")
+                continue
+            }
+            break
+        }
+
+        val j = try {
+            JSONObject(respText)
+        } catch (_: Exception) {
+            throw AiException("Gemini TTS error $statusCode: ${respText.take(200)}")
+        }
+
+        if (statusCode != 200) {
+            val msg = j.optJSONObject("error")?.optString("message", respText.take(250)) ?: respText.take(250)
+            val lowMsg = msg.lowercase()
+            val isModelErr = statusCode in listOf(404, 400) &&
+                ("not found" in lowMsg || "not supported" in lowMsg || "does not exist" in lowMsg)
+            if (isModelErr) {
+                if (fallbackModels.isNotEmpty()) {
+                    return callTtsWithModel(
+                        key = key,
+                        prompt = prompt,
+                        voiceName = voiceName,
+                        model = fallbackModels.first(),
+                        fallbackModels = fallbackModels.drop(1),
+                        discoveredFallback = discoveredFallback
+                    )
+                }
+                if (!discoveredFallback) {
+                    val discovered = try {
+                        geminiListModels(key, onlyImage = false).filter { "tts" in it.lowercase() && it != model }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (discovered.isNotEmpty()) {
+                        return callTtsWithModel(
+                            key = key,
+                            prompt = prompt,
+                            voiceName = voiceName,
+                            model = discovered.first(),
+                            fallbackModels = discovered.drop(1),
+                            discoveredFallback = true
+                        )
+                    }
+                }
+            }
+            val hint = when (statusCode) {
+                429 -> " → kuota Gemini TTS habis sementara, coba sebentar lagi."
+                403, 404 -> " → periksa API key Gemini di ⚙ Pengaturan."
+                else -> ""
+            }
+            throw AiException("Gemini TTS error $statusCode: $msg$hint")
+        }
+
+        val cands = j.optJSONArray("candidates") ?: JSONArray()
+        for (i in 0 until cands.length()) {
+            val parts = cands.optJSONObject(i)?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+            for (k in 0 until parts.length()) {
+                val p = parts.optJSONObject(k) ?: continue
+                val blob = p.optJSONObject("inlineData") ?: p.optJSONObject("inline_data") ?: continue
+                val b64 = blob.optString("data", "")
+                if (b64.isEmpty()) continue
+                val rawBytes = Base64.decode(b64, Base64.DEFAULT)
+                val mime = (blob.optString("mimeType").ifBlank { blob.optString("mime_type") }).lowercase()
+                return when {
+                    "wav" in mime -> TtsAudioResult(rawBytes, "wav")
+                    "mpeg" in mime || "mp3" in mime -> TtsAudioResult(rawBytes, "mp3")
+                    "mp4" in mime || "aac" in mime || "m4a" in mime -> TtsAudioResult(rawBytes, "m4a")
+                    "ogg" in mime -> TtsAudioResult(rawBytes, "ogg")
+                    else -> {
+                        val rate = Regex("rate=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+                        val ch = Regex("channels=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                        TtsAudioResult(
+                            bytes = AudioProcessor.wrapPcmAsWav(rawBytes, sampleRate = rate, channels = ch, bitsPerSample = 16),
+                            extension = "wav"
+                        )
+                    }
+                }
+            }
+        }
+        throw AiException("Gemini TTS tidak mengembalikan audio. Coba ulangi.")
     }
 }

@@ -232,7 +232,10 @@ class StudioRepository(private val context: Context) {
                 fullAudio = obj.optString("full_audio", "").takeIf { it.isNotEmpty() && !obj.isNull("full_audio") },
                 bgm = obj.optString("bgm", "").takeIf { it.isNotEmpty() && !obj.isNull("bgm") },
                 refImage = obj.optString("ref_image", "").takeIf { it.isNotEmpty() && !obj.isNull("ref_image") },
-                seed = obj.optInt("seed", 1)
+                seed = obj.optInt("seed", 1),
+                ttsVoice = obj.optString("tts_voice", "female").let {
+                    if (it in StudioConstants.TTS_VOICES) it else "female"
+                }
             )
         } catch (_: Exception) {
             null
@@ -290,6 +293,16 @@ class StudioRepository(private val context: Context) {
                 input.copyTo(fos)
             }
         } ?: return null
+        return out
+    }
+
+    fun saveMediaBytes(pid: String, prefix: String, ext: String, bytes: ByteArray): File {
+        val cleanExt = ext.trimStart('.').lowercase(Locale.US).ifBlank { "wav" }
+        val name = "${prefix}_${System.currentTimeMillis()}.$cleanExt"
+        val out = File(mediaDir(pid), name)
+        FileOutputStream(out).use { fos ->
+            fos.write(bytes)
+        }
         return out
     }
 
@@ -485,6 +498,7 @@ class StudioRepository(private val context: Context) {
             put("bgm", p.bgm ?: JSONObject.NULL)
             put("ref_image", p.refImage ?: JSONObject.NULL)
             put("seed", p.seed)
+            put("tts_voice", p.ttsVoice)
         }
     }
 }

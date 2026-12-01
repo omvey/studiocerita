@@ -59,6 +59,8 @@ data class StudioUiState(
     val toast: ToastMsg? = null,
     val imgJob: JobStatus = JobStatus(),
     val renderJob: JobStatus = JobStatus(),
+    val ttsJob: JobStatus = JobStatus(),
+    val generatingTtsSceneId: Int? = null,
     val providerModels: Map<String, List<String>> = emptyMap(),
     val geminiImageModels: List<String> = emptyList()
 )
@@ -74,6 +76,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val imageJobs = ConcurrentHashMap<String, JobStatus>()
     private val renderJobs = ConcurrentHashMap<String, JobStatus>()
+    private val ttsJobs = ConcurrentHashMap<String, JobStatus>()
 
     init {
         refreshAll()
@@ -113,7 +116,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             currentProject = saved,
                             screen = target,
                             imgJob = imageJobs[saved.id] ?: JobStatus(),
-                            renderJob = getRenderStatus(saved.id)
+                            renderJob = getRenderStatus(saved.id),
+                            ttsJob = ttsJobs[saved.id] ?: JobStatus()
                         )
                     }
                 } catch (e: Exception) {
@@ -128,7 +132,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 screen = target,
                 imgJob = if (pid != null) (imageJobs[pid] ?: JobStatus()) else JobStatus(),
-                renderJob = if (pid != null) getRenderStatus(pid) else JobStatus()
+                renderJob = if (pid != null) getRenderStatus(pid) else JobStatus(),
+                ttsJob = if (pid != null) (ttsJobs[pid] ?: JobStatus()) else JobStatus()
             )
         }
         if (target == StudioScreen.HOME) {
@@ -167,7 +172,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     draftOpts = proj.opts,
                     screen = if (proj.plan != null) StudioScreen.PLAN else StudioScreen.NEW,
                     imgJob = imageJobs[pid] ?: JobStatus(),
-                    renderJob = getRenderStatus(pid)
+                    renderJob = getRenderStatus(pid),
+                    ttsJob = ttsJobs[pid] ?: JobStatus()
                 )
             }
         }
@@ -426,6 +432,214 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val updated = proj.copy(plan = plan.copy(scenes = updatedScenes))
             repo.saveProject(updated)
             _uiState.update { it.copy(currentProject = updated) }
+        }
+    }
+
+    fun setTtsVoice(voice: String) {
+        val proj = _uiState.value.currentProject ?: return
+        val valid = if (voice in StudioConstants.TTS_VOICES) voice else "female"
+        if (proj.ttsVoice == valid) return
+        val updated = proj.copy(ttsVoice = valid)
+        _uiState.update { it.copy(currentProject = updated) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.saveProject(updated)
+        }
+    }
+
+    fun generateSceneTts(sceneId: Int, voiceGender: String) {
+        val proj = _uiState.value.currentProject ?: return
+        val plan = proj.plan ?: return
+        val sc = plan.scenes.firstOrNull { it.id == sceneId } ?: return
+        val pid = proj.id
+        if (_uiState.value.generatingTtsSceneId != null || ttsJobs[pid]?.state == "running") {
+            showToast("Pembuatan suara TTS sedang berjalan.", isError = true)
+            return
+        }
+        val settings = _uiState.value.settings
+        if ((settings.providers["gemini"]?.key ?: "").isBlank()) {
+            showToast("Isi API key Google Gemini di ⚙ Pengaturan dulu untuk fitur TTS.", isError = true)
+            return
+        }
+
+        val validVoice = if (voiceGender in StudioConstants.TTS_VOICES) voiceGender else "female"
+        _uiState.update { it.copy(generatingTtsSceneId = sceneId) }
+
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    val res = ai.geminiTts(
+                        settings = settings,
+                        narration = sc.narration,
+                        theme = plan.theme,
+                        narratorCue = plan.narrator,
+                        sceneMood = sc.mood,
+                        voiceGender = validVoice
+                    )
+                    val file = repo.saveMediaBytes(pid, "tts_s$sceneId", res.extension, res.bytes)
+                    if (AudioProcessor.mediaDuration(file) <= 0.0) {
+                        file.delete()
+                        throw AiException("Audio TTS yang dihasilkan tidak valid.")
+                    }
+                    synchronized(repo) {
+                        val p2 = repo.loadProject(pid) ?: proj
+                        val p2Plan = p2.plan ?: plan
+                        val oldName = p2Plan.scenes.firstOrNull { it.id == sceneId }?.audio
+                        if (oldName != null && oldName != file.name) {
+                            File(repo.mediaDir(pid), oldName).takeIf { it.exists() }?.delete()
+                        }
+                        val next = p2.copy(
+                            ttsVoice = validVoice,
+                            plan = p2Plan.copy(
+                                scenes = p2Plan.scenes.map {
+                                    if (it.id == sceneId) it.copy(audio = file.name) else it
+                                }
+                            )
+                        )
+                        repo.saveProject(next)
+                        next
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        currentProject = if (it.currentProject?.id == pid) updated else it.currentProject,
+                        generatingTtsSceneId = null
+                    )
+                }
+                showToast("Suara TTS adegan $sceneId siap ✓")
+            } catch (e: Exception) {
+                _uiState.update { it.copy(generatingTtsSceneId = null) }
+                showToast(e.message ?: "Gagal membuat suara TTS", isError = true)
+            }
+        }
+    }
+
+    fun generateBatchTts(voiceGender: String, force: Boolean = false) {
+        val proj = _uiState.value.currentProject ?: return
+        val plan = proj.plan ?: return
+        val pid = proj.id
+        if (_uiState.value.generatingTtsSceneId != null || ttsJobs[pid]?.state == "running") {
+            showToast("Pembuatan suara TTS sedang berjalan.", isError = true)
+            return
+        }
+        val settings = _uiState.value.settings
+        if ((settings.providers["gemini"]?.key ?: "").isBlank()) {
+            showToast("Isi API key Google Gemini di ⚙ Pengaturan dulu untuk fitur TTS.", isError = true)
+            return
+        }
+
+        val mediaDir = repo.mediaDir(pid)
+        val todo = plan.scenes.filter {
+            force || it.audio == null || !File(mediaDir, it.audio).exists()
+        }.map { it.id }
+        if (todo.isEmpty()) {
+            showToast("Semua adegan sudah memiliki audio.")
+            return
+        }
+
+        val validVoice = if (voiceGender in StudioConstants.TTS_VOICES) voiceGender else "female"
+        updateTtsJob(pid, JobStatus(state = "running", progress = 0, message = "Menyiapkan suara TTS…"))
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val errors = ConcurrentHashMap<String, String>()
+                val doneCount = AtomicInteger(0)
+                val finishedCount = AtomicInteger(0)
+                val stopFlag = AtomicBoolean(false)
+                val totalTodo = todo.size.coerceAtLeast(1)
+
+                val sem = Semaphore(2)
+                val jobs = todo.map { sid ->
+                    launch(Dispatchers.IO) {
+                        sem.withPermit {
+                            if (stopFlag.get()) return@withPermit
+                            try {
+                                val p2 = repo.loadProject(pid) ?: return@withPermit
+                                val p2Plan = p2.plan ?: return@withPermit
+                                val sc = p2Plan.scenes.firstOrNull { it.id == sid } ?: return@withPermit
+                                val res = ai.geminiTts(
+                                    settings = settings,
+                                    narration = sc.narration,
+                                    theme = p2Plan.theme,
+                                    narratorCue = p2Plan.narrator,
+                                    sceneMood = sc.mood,
+                                    voiceGender = validVoice
+                                )
+                                val file = repo.saveMediaBytes(pid, "tts_s$sid", res.extension, res.bytes)
+                                if (AudioProcessor.mediaDuration(file) <= 0.0) {
+                                    file.delete()
+                                    throw AiException("Audio TTS tidak terbaca.")
+                                }
+                                synchronized(repo) {
+                                    val p3 = repo.loadProject(pid) ?: return@synchronized
+                                    val p3Plan = p3.plan ?: return@synchronized
+                                    val oldName = p3Plan.scenes.firstOrNull { it.id == sid }?.audio
+                                    if (oldName != null && oldName != file.name) {
+                                        File(repo.mediaDir(pid), oldName).takeIf { it.exists() }?.delete()
+                                    }
+                                    val updated = p3.copy(
+                                        ttsVoice = validVoice,
+                                        plan = p3Plan.copy(
+                                            scenes = p3Plan.scenes.map {
+                                                if (it.id == sid) it.copy(audio = file.name) else it
+                                            }
+                                        )
+                                    )
+                                    repo.saveProject(updated)
+                                    if (_uiState.value.currentProject?.id == pid) {
+                                        _uiState.update { it.copy(currentProject = updated) }
+                                    }
+                                }
+                                doneCount.incrementAndGet()
+                            } catch (e: Exception) {
+                                val msg = e.message ?: "Error TTS"
+                                errors[sid.toString()] = msg
+                                if (listOf("API key", "401", "403").any { it in msg }) {
+                                    stopFlag.set(true)
+                                }
+                            } finally {
+                                val fin = finishedCount.incrementAndGet()
+                                updateTtsJob(
+                                    pid,
+                                    JobStatus(
+                                        state = "running",
+                                        progress = (100 * fin / totalTodo),
+                                        message = "Membuat suara TTS… $fin/$totalTodo",
+                                        errors = errors.toMap(),
+                                        done = doneCount.get()
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                jobs.forEach { it.join() }
+
+                val finalErrs = errors.toMap()
+                val doneMsg = if (finalErrs.isEmpty()) "TTS selesai" else "Selesai dengan ${finalErrs.size} error"
+                updateTtsJob(
+                    pid,
+                    JobStatus(
+                        state = "done",
+                        progress = 100,
+                        message = doneMsg,
+                        errors = finalErrs,
+                        done = doneCount.get()
+                    )
+                )
+                showToast(
+                    if (finalErrs.isEmpty()) "Semua suara TTS siap ✓" else "TTS selesai (${finalErrs.size} gagal)",
+                    isError = finalErrs.isNotEmpty()
+                )
+            } catch (e: Exception) {
+                updateTtsJob(pid, JobStatus(state = "error", progress = 0, message = e.message ?: "Error TTS"))
+            }
+        }
+    }
+
+    private fun updateTtsJob(pid: String, status: JobStatus) {
+        ttsJobs[pid] = status
+        if (_uiState.value.currentProject?.id == pid) {
+            _uiState.update { it.copy(ttsJob = status) }
         }
     }
 

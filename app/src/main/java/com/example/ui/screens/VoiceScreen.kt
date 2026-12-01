@@ -21,10 +21,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.model.JobStatus
 import com.example.model.ProjectData
+import com.example.model.StudioConstants
+import com.example.ui.components.ErrorBox
 import com.example.ui.components.FieldLabel
 import com.example.ui.components.GoldAccentCard
 import com.example.ui.components.HintText
@@ -50,6 +56,8 @@ import com.example.ui.components.StickyBottomBar
 import com.example.ui.components.StudioBtnStyle
 import com.example.ui.components.StudioButton
 import com.example.ui.components.StudioCard
+import com.example.ui.components.StudioChoiceChips
+import com.example.ui.components.StudioProgressBar
 import com.example.ui.components.StudioTextField
 import com.example.ui.components.TagChip
 import com.example.ui.components.copyToClipboard
@@ -63,6 +71,11 @@ import java.util.Locale
 fun VoiceScreen(
     project: ProjectData,
     mediaDir: File,
+    ttsJob: JobStatus,
+    generatingTtsSceneId: Int?,
+    onSelectTtsVoice: (String) -> Unit,
+    onGenerateSceneTts: (Int, String) -> Unit,
+    onGenerateBatchTts: (String, Boolean) -> Unit,
     onUploadFullAudio: (Uri) -> Unit,
     onSaveAudioCuts: (List<Double>) -> Unit,
     onDeleteFullAudio: () -> Unit,
@@ -94,6 +107,14 @@ fun VoiceScreen(
     }
     val totalCutDur = cutInputs.sumOf { it.toDoubleOrNull() ?: 0.0 }
 
+    val selectedVoice = project.ttsVoice.takeIf { it in StudioConstants.TTS_VOICES } ?: "female"
+    val voiceOptions = StudioConstants.TTS_VOICES.entries.map { (k, v) -> k to v.first }
+    val themeLabel = StudioConstants.THEMES[plan.theme]?.label ?: plan.theme
+    val missingTtsCount = scenes.count { sc ->
+        sc.audio == null || !File(mediaDir, sc.audio).exists()
+    }
+    val isTtsBusy = ttsJob.state == "running" || generatingTtsSceneId != null
+
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -109,7 +130,7 @@ fun VoiceScreen(
             StudioCard {
                 SectionHeader(
                     title = "Naskah Narasi",
-                    subtitle = "Rekam suara atau gunakan text-to-speech, lalu unggah",
+                    subtitle = "Buat suara otomatis (TTS) per adegan atau unggah rekaman sendiri",
                     icon = Icons.Rounded.Mic
                 )
                 FieldLabel("🎙 Arahan narator")
@@ -210,14 +231,59 @@ fun VoiceScreen(
 
             StudioCard {
                 SectionHeader(
-                    title = "Opsi B · Audio Per Adegan",
-                    subtitle = "Lebih presisi. Menggantikan Opsi A untuk adegan tersebut",
-                    icon = Icons.Rounded.GraphicEq
+                    title = "Opsi B · Audio & TTS Per Adegan",
+                    subtitle = "Lebih presisi. Bisa buat TTS otomatis atau unggah per adegan",
+                    icon = Icons.Rounded.GraphicEq,
+                    trailing = {
+                        TagChip("Tema: $themeLabel")
+                    }
                 )
+                FieldLabel("Suara TTS (Bahasa Indonesia · gaya sesuai tema)")
+                StudioChoiceChips(
+                    selectedKey = selectedVoice,
+                    options = voiceOptions,
+                    onSelected = onSelectTtsVoice,
+                    testTagPrefix = "tts_voice"
+                )
+                HintText("Gaya bicara menyesuaikan tema $themeLabel dan suasana tiap adegan (pakai API key Gemini).")
+                Spacer(Modifier.height(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (missingTtsCount > 0) {
+                        StudioButton(
+                            text = "Buat TTS ($missingTtsCount kosong)",
+                            onClick = { onGenerateBatchTts(selectedVoice, false) },
+                            icon = Icons.Rounded.AutoAwesome,
+                            style = StudioBtnStyle.PRIMARY,
+                            small = true,
+                            enabled = !isTtsBusy,
+                            testTag = "generate_missing_tts_button"
+                        )
+                    }
+                    StudioButton(
+                        text = if (missingTtsCount == 0) "Buat ulang semua TTS" else "Buat ulang semua",
+                        onClick = { onGenerateBatchTts(selectedVoice, true) },
+                        icon = Icons.Rounded.Refresh,
+                        style = if (missingTtsCount == 0) StudioBtnStyle.PRIMARY else StudioBtnStyle.SECONDARY,
+                        small = true,
+                        enabled = !isTtsBusy,
+                        testTag = "generate_all_tts_button"
+                    )
+                }
+                if (ttsJob.state == "running") {
+                    Spacer(Modifier.height(12.dp))
+                    StudioProgressBar(progress = ttsJob.progress)
+                    HintText(ttsJob.message)
+                } else if (ttsJob.errors.isNotEmpty()) {
+                    ErrorBox("⚠ ${ttsJob.errors.entries.joinToString(" | ") { "Adegan ${it.key}: ${it.value}" }}")
+                }
             }
 
             scenes.forEachIndexed { idx, sc ->
                 val sceneFile = sc.audio?.let { File(mediaDir, it) }?.takeIf { it.exists() }
+                val isThisGenerating = generatingTtsSceneId == sc.id
                 GoldAccentCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -238,6 +304,19 @@ fun VoiceScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        StudioButton(
+                            text = when {
+                                isThisGenerating -> "Membuat suara…"
+                                sceneFile != null -> "Buat ulang TTS"
+                                else -> "Buat TTS"
+                            },
+                            onClick = { onGenerateSceneTts(sc.id, selectedVoice) },
+                            icon = Icons.Rounded.RecordVoiceOver,
+                            style = StudioBtnStyle.PRIMARY,
+                            small = true,
+                            enabled = !isTtsBusy,
+                            testTag = "tts_scene_${sc.id}"
+                        )
                         StudioButton(
                             text = "Salin",
                             onClick = { copyToClipboard(context, sc.narration, onCopied) },

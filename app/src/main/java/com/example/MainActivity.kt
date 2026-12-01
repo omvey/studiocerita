@@ -407,6 +407,11 @@ fun StudioCeritaApp(vm: StudioViewModel = viewModel()) {
                             VoiceScreen(
                                 project = activeProj,
                                 mediaDir = vm.repo.mediaDir(activeProj.id),
+                                ttsJob = state.ttsJob,
+                                generatingTtsSceneId = state.generatingTtsSceneId,
+                                onSelectTtsVoice = { vm.setTtsVoice(it) },
+                                onGenerateSceneTts = { sid, voice -> vm.generateSceneTts(sid, voice) },
+                                onGenerateBatchTts = { voice, force -> vm.generateBatchTts(voice, force) },
                                 onUploadFullAudio = { vm.uploadFullAudio(it) },
                                 onSaveAudioCuts = { vm.saveAudioCuts(it) },
                                 onDeleteFullAudio = { vm.deleteFullAudio() },
