@@ -235,11 +235,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(busyMessage = "AI sedang merancang cerita (±30-60 detik)…") }
+            _uiState.update { it.copy(busyMessage = "Tahap 1/2: AI meriset audiens, hook & retensi Facebook Reels…") }
             try {
                 val proj = withContext(Dispatchers.IO) {
                     val created = repo.createProject(idea, state.draftOpts)
-                    val plan = ai.generateOrRevisePlan(state.settings, created, instruction = null)
+                    val plan = ai.generateOrRevisePlan(
+                        settings = state.settings,
+                        project = created,
+                        instruction = null,
+                        onStageProgress = { msg ->
+                            _uiState.update { it.copy(busyMessage = msg) }
+                        }
+                    )
                     val updated = created.copy(plan = plan, name = plan.title)
                     repo.saveProject(updated)
                     updated
@@ -293,8 +300,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 callout = s.callout.take(24)
             )
         }
+        val cleanedStrategy = plan.reelsStrategy.copy(
+            angle = plan.reelsStrategy.angle.trim(),
+            hookConcept = plan.reelsStrategy.hookConcept.trim(),
+            retentionPlan = plan.reelsStrategy.retentionPlan.trim(),
+            engagementTrigger = plan.reelsStrategy.engagementTrigger.trim(),
+            caption = plan.reelsStrategy.caption.trim()
+        )
         val cleanedPlan = plan.copy(
             theme = if (plan.theme in StudioConstants.THEMES) plan.theme else "dongeng",
+            reelsStrategy = cleanedStrategy,
             scenes = cleanedScenes
         )
         val updated = proj.copy(
@@ -313,11 +328,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(busyMessage = "AI merevisi rancangan…") }
+            _uiState.update { it.copy(busyMessage = "AI menyelaraskan strategi & merevisi rancangan…") }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val savedFirst = persistPlanInternal(proj, currentEditedPlan)
-                    val revised = ai.generateOrRevisePlan(_uiState.value.settings, savedFirst, instr)
+                    val revised = ai.generateOrRevisePlan(
+                        settings = _uiState.value.settings,
+                        project = savedFirst,
+                        instruction = instr,
+                        onStageProgress = { msg ->
+                            _uiState.update { it.copy(busyMessage = msg) }
+                        }
+                    )
                     val result = savedFirst.copy(plan = revised, name = revised.title)
                     repo.saveProject(result)
                     result

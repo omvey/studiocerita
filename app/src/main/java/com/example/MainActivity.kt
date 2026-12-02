@@ -393,6 +393,7 @@ fun StudioCeritaApp(vm: StudioViewModel = viewModel()) {
                                     }
                                 },
                                 onReviseWithAi = { edited, instr -> vm.revisePlanWithAi(edited, instr) },
+                                onCopied = { vm.showToast("Caption Reels disalin ✓") },
                                 onToastError = { vm.showToast(it, isError = true) },
                                 onBack = { edited ->
                                     vm.navigate(StudioScreen.NEW, autoSavePlan = edited)

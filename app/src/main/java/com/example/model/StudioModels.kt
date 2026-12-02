@@ -177,23 +177,41 @@ object StudioConstants {
         "text, letters, words, watermark, logo, signature, caption, photo, photorealistic, 3d render, " +
             "blurry, low quality, deformed face, extra fingers, extra limbs, cropped, duplicate"
 
-    const val IDEA_SYS = """Kamu adalah produser konten story telling pendek profesional (TikTok / Reels / Shorts).
-Tugas: beri rekomendasi ide cerita yang kuat untuk divisualisasikan sebagai ILUSTRASI bergerak dengan narasi suara.
-Syarat ide: orisinal, punya hook di 3 detik pertama, konflik jelas, emosi (kagum / haru / tegang / lucu) dan
-akhir yang berkesan (twist, pesan moral, atau pertanyaan). Aman untuk umum, tanpa tokoh publik nyata & merek.
+    const val IDEA_SYS = """Kamu adalah ahli strategi konten & produser story telling Facebook Reels profesional.
+Tugas: lakukan riset cepat di dalam pikiranmu tentang psikologi audiens Facebook Reels (apa yang menghentikan scroll dalam 3 detik, memicu empati/rasa ingin tahu, membuat orang menonton sampai habis, berkomentar, dan membagikan ke teman/grup), lalu beri rekomendasi ide cerita yang matang.
+Syarat ide: orisinal, punya hook 3 detik pertama yang sangat kuat, konflik atau paradoks jelas, emosi kuat (kagum / haru / tegang / reflektif / lucu), dan akhir yang mengundang diskusi atau share. Aman untuk umum, tanpa tokoh publik nyata & merek.
 Balas HANYA JSON:
-{"ideas":[{"title":"judul singkat","logline":"1-2 kalimat inti cerita","genre":"genre","hook":"kalimat pembuka 3 detik pertama"}]}
-Buat tepat 6 ide yang beragam genre dan suasananya."""
+{"ideas":[{"title":"judul singkat","logline":"1-2 kalimat inti cerita & nilai emosional","genre":"genre","hook":"kalimat pembuka 3 detik pertama yang menghentikan scroll"}]}
+Buat tepat 6 ide yang beragam genre, sudut pandang, dan suasananya."""
 
-    const val PLAN_SYS = """Kamu adalah perancang konten story telling video vertikal 9:16 yang sangat profesional:
-penulis naskah + sutradara + art director sekaligus. Buat rancangan LENGKAP dan siap produksi.
+    const val REELS_RESEARCH_SYS = """Kamu adalah pakar riset algoritma dan psikologi audiens Facebook Reels profesional.
+Sebelum naskah ditulis, tugasmu HANYA melakukan RISET & STRATEGI MATANG agar video meraih retensi tinggi (watch time/completion), menghentikan scroll di 3 detik pertama, dan mengundang komentar serta share organik.
+
+ASPEK YANG HARUS KAMU RISET:
+1. "angle": Sudut pandang paling tajam/unik dari topik pengguna dan alasan psikologis mengapa audiens Facebook Reels akan peduli atau merasa "relate".
+2. "hook_concept": Konsep hook 3 detik pertama (gabungan visual pembuka + kalimat pancingan/pertanyaan/fakta mengejutkan/paradoks) yang memaksa penonton berhenti scrolling.
+3. "retention_plan": Strategi menjaga retensi di pertengahan hingga akhir (open loop, eskalasi rasa penasaran, pattern interrupt, atau twist emosional agar penonton tidak swipe sebelum selesai).
+4. "engagement_trigger": Pemicu komentar dan share yang natural (dilema moral, pertanyaan reflektif yang memancing opini berbeda di kolom komentar, atau alasan kuat penonton mengirim Reels ini ke teman/keluarga).
+5. "caption": Draf caption Facebook Reels berbahasa sesuai permintaan: 1 kalimat pembuka pemancing perhatian, 1 pertanyaan ajakan diskusi di komentar yang hangat & natural, serta 3-5 tagar relevan.
+
+Balas HANYA JSON valid:
+{"angle":"...","hook_concept":"...","retention_plan":"...","engagement_trigger":"...","caption":"..."}"""
+
+    const val PLAN_SYS = """Kamu adalah perancang konten story telling Facebook Reels vertikal 9:16 yang sangat profesional:
+ahli strategi retensi + penulis naskah + sutradara + art director sekaligus. Buat rancangan LENGKAP, matang secara psikologis, dan siap produksi berdasarkan BRIEF RISET FACEBOOK REELS yang diberikan.
+
+ATURAN STRATEGI FACEBOOK REELS (WAJIB DIPATUHI)
+- Adegan 1 HARUS mengeksekusi hook 3 detik pertama dari brief riset: kalimat pembuka langsung menusuk rasa ingin tahu / paradoks / konflik (hindari basa-basi seperti "Halo teman-teman" atau "Pernahkah kalian...").
+- Adegan pertengahan HARUS menjaga ritme retensi sesuai strategi riset (bangun ketegangan, open loop, atau pergeseran perspektif di tiap adegan agar penonton bertahan sampai habis).
+- Adegan terakhir HARUS menutup dengan kesimpulan berkesan/twist serta kalimat reflektif halus yang memicu penonton berkomentar atau membagikan video.
+- Sertakan field "reels_strategy" di output JSON (pertahankan/pertajam ringkasan strategi & caption agar 100% selaras dengan adegan yang ditulis).
 
 ATURAN NASKAH
 - Narasi untuk dibacakan satu narator. Kecepatan baca ± 2.5 kata/detik, jadi total kata ≈ durasi target × 2.5.
-- Struktur: HOOK kuat (adegan 1, bikin penasaran) -> pengenalan -> konflik naik -> klimaks -> penutup berkesan.
+- Struktur: HOOK 3 detik kuat (adegan 1) -> pengenalan -> konflik/eskalasi -> klimaks/twist -> penutup pemicu refleksi/komen.
 - Kalimat pendek, hidup, visual, mudah diucapkan; hindari paragraf panjang. Gunakan bahasa sesuai permintaan.
 - Jumlah adegan & durasi per adegan MENGIKUTI parameter 'Jumlah adegan' dari pengguna. Tiap adegan hanya 1 kalimat
-  pendek (±6-12 kata) supaya gambar sering berganti dan cerita terasa dinamis. Jangan menggabung banyak kalimat.
+  pendek (±6-12 kata) supaya gambar sering berganti dan retensi visual tetap tinggi. Jangan menggabung banyak kalimat.
 - "headline" = teks layar singkat (maks 6 kata); bungkus 1-2 kata penting dengan tanda * (contoh: "Malam yang *tak terlupa*").
 
 ATURAN VISUAL (art direction)
@@ -218,6 +236,7 @@ ATURAN VISUAL (art direction)
 
 Balas HANYA JSON dengan struktur:
 {"title":"","logline":"","genre":"","theme":"dongeng","narrator":"arahan suara narator: gaya, tempo, emosi, jeda",
+ "reels_strategy":{"angle":"","hook_concept":"","retention_plan":"","engagement_trigger":"","caption":""},
  "style":{"key":"cartoon2d","palette":"warm amber and deep teal palette"},
  "characters":[{"name":"Raka","look":"10-year-old boy, short messy black hair, round glasses, red hoodie, yellow backpack"}],
  "scenes":[{"title":"judul adegan","narration":"teks narasi","headline":"teks *layar*","image_prompt":"...",
@@ -333,12 +352,25 @@ data class ScenePlan(
     val acut: AudioCut? = null
 )
 
+data class ReelsStrategy(
+    val angle: String = "",
+    val hookConcept: String = "",
+    val retentionPlan: String = "",
+    val engagementTrigger: String = "",
+    val caption: String = ""
+) {
+    val hasContent: Boolean
+        get() = angle.isNotBlank() || hookConcept.isNotBlank() ||
+            retentionPlan.isNotBlank() || engagementTrigger.isNotBlank() || caption.isNotBlank()
+}
+
 data class StoryPlan(
     val title: String,
     val logline: String = "",
     val genre: String = "",
     val theme: String = "dongeng",
     val narrator: String = "",
+    val reelsStrategy: ReelsStrategy = ReelsStrategy(),
     val style: StyleConfig = StyleConfig(),
     val characters: List<StoryCharacter> = emptyList(),
     val scenes: List<ScenePlan> = emptyList()
@@ -431,7 +463,31 @@ fun finalPrompt(plan: StoryPlan, sc: ScenePlan): String {
         .take(1900)
 }
 
-fun normalizePlan(raw: JSONObject, opts: ProjectOptions, prev: StoryPlan? = null): StoryPlan {
+fun parseReelsStrategy(raw: JSONObject?): ReelsStrategy {
+    if (raw == null) return ReelsStrategy()
+    return ReelsStrategy(
+        angle = raw.optString("angle", "").trim(),
+        hookConcept = raw.optString("hook_concept", "").trim(),
+        retentionPlan = raw.optString("retention_plan", "").trim(),
+        engagementTrigger = raw.optString("engagement_trigger", "").trim(),
+        caption = raw.optString("caption", "").trim()
+    )
+}
+
+fun reelsStrategyToJson(strategy: ReelsStrategy): JSONObject = JSONObject().apply {
+    put("angle", strategy.angle)
+    put("hook_concept", strategy.hookConcept)
+    put("retention_plan", strategy.retentionPlan)
+    put("engagement_trigger", strategy.engagementTrigger)
+    put("caption", strategy.caption)
+}
+
+fun normalizePlan(
+    raw: JSONObject,
+    opts: ProjectOptions,
+    prev: StoryPlan? = null,
+    researchFallback: ReelsStrategy? = null
+): StoryPlan {
     val rawTheme = raw.optString("theme", "")
     val theme = if (rawTheme in StudioConstants.THEMES) rawTheme else "dongeng"
     val rs = raw.optJSONObject("style")
@@ -546,12 +602,23 @@ fun normalizePlan(raw: JSONObject, opts: ProjectOptions, prev: StoryPlan? = null
         throw AiException("AI tidak menghasilkan adegan. Coba ulangi.")
     }
 
+    val parsedStrategy = parseReelsStrategy(raw.optJSONObject("reels_strategy"))
+    val fallbackStrategy = researchFallback ?: prev?.reelsStrategy ?: ReelsStrategy()
+    val mergedStrategy = ReelsStrategy(
+        angle = parsedStrategy.angle.ifBlank { fallbackStrategy.angle },
+        hookConcept = parsedStrategy.hookConcept.ifBlank { fallbackStrategy.hookConcept },
+        retentionPlan = parsedStrategy.retentionPlan.ifBlank { fallbackStrategy.retentionPlan },
+        engagementTrigger = parsedStrategy.engagementTrigger.ifBlank { fallbackStrategy.engagementTrigger },
+        caption = parsedStrategy.caption.ifBlank { fallbackStrategy.caption }
+    )
+
     var plan = StoryPlan(
         title = raw.optString("title", "").ifBlank { "Cerita tanpa judul" }.take(90),
         logline = raw.optString("logline", ""),
         genre = raw.optString("genre", ""),
         theme = theme,
         narrator = raw.optString("narrator", ""),
+        reelsStrategy = mergedStrategy,
         style = style,
         characters = chars,
         scenes = scenes
@@ -584,6 +651,9 @@ fun stripMediaToJson(plan: StoryPlan): JSONObject {
     obj.put("genre", plan.genre)
     obj.put("theme", plan.theme)
     obj.put("narrator", plan.narrator)
+    if (plan.reelsStrategy.hasContent) {
+        obj.put("reels_strategy", reelsStrategyToJson(plan.reelsStrategy))
+    }
     obj.put("style", JSONObject().apply {
         put("key", plan.style.key)
         put("prompt", plan.style.prompt)

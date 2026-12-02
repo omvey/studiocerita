@@ -19,6 +19,8 @@ import com.example.model.StoryCharacter
 import com.example.model.StoryPlan
 import com.example.model.StudioConstants
 import com.example.model.StyleConfig
+import com.example.model.parseReelsStrategy
+import com.example.model.reelsStrategyToJson
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -426,12 +428,15 @@ class StudioRepository(private val context: Context) {
             }
         }
 
+        val reelsStrategy = parseReelsStrategy(obj.optJSONObject("reels_strategy"))
+
         return StoryPlan(
             title = obj.optString("title", ""),
             logline = obj.optString("logline", ""),
             genre = obj.optString("genre", ""),
             theme = obj.optString("theme", "dongeng"),
             narrator = obj.optString("narrator", ""),
+            reelsStrategy = reelsStrategy,
             style = style,
             characters = chars,
             scenes = scenes
@@ -461,6 +466,9 @@ class StudioRepository(private val context: Context) {
                     put("genre", p.plan.genre)
                     put("theme", p.plan.theme)
                     put("narrator", p.plan.narrator)
+                    if (p.plan.reelsStrategy.hasContent) {
+                        put("reels_strategy", reelsStrategyToJson(p.plan.reelsStrategy))
+                    }
                     put("style", JSONObject().apply {
                         put("key", p.plan.style.key)
                         put("prompt", p.plan.style.prompt)

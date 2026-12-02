@@ -26,11 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.ScenePlan
@@ -59,6 +62,7 @@ import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.FieldLabel
 import com.example.ui.components.GoldAccentCard
 import com.example.ui.components.HintText
+import com.example.ui.components.PreBox
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StickyBottomBar
 import com.example.ui.components.StudioBtnStyle
@@ -67,6 +71,7 @@ import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioDropdown
 import com.example.ui.components.StudioTextField
 import com.example.ui.components.TagChip
+import com.example.ui.components.copyToClipboard
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -77,9 +82,11 @@ fun PlanScreen(
     onSavePlan: (StoryPlan) -> Unit,
     onNextVoice: (StoryPlan) -> Unit,
     onReviseWithAi: (StoryPlan, String) -> Unit,
+    onCopied: () -> Unit,
     onToastError: (String) -> Unit,
     onBack: (StoryPlan) -> Unit
 ) {
+    val context = LocalContext.current
     var charsText by remember(plan) {
         mutableStateOf(plan.characters.joinToString("\n") { "${it.name} | ${it.look}" })
     }
@@ -147,6 +154,53 @@ fun PlanScreen(
                     TagChip("$totalWords kata narasi")
                     StudioConstants.THEMES[plan.theme]?.let { TagChip("Tema: ${it.label}") }
                     StudioConstants.IMG_STYLES[plan.style.key]?.let { TagChip(it.label) }
+                }
+            }
+
+            if (plan.reelsStrategy.hasContent) {
+                val strategy = plan.reelsStrategy
+                CollapsibleSection(
+                    title = "Strategi Facebook Reels",
+                    subtitle = "Hasil riset hook 3 detik, retensi, pemicu komen/share & caption",
+                    icon = Icons.Rounded.Insights,
+                    initiallyExpanded = true
+                ) {
+                    if (strategy.angle.isNotBlank()) {
+                        FieldLabel("🎯 Sudut pandang & audiens", modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+                        PreBox(strategy.angle)
+                    }
+                    if (strategy.hookConcept.isNotBlank()) {
+                        FieldLabel("⚡ Hook 3 detik pertama", modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                        PreBox(strategy.hookConcept)
+                    }
+                    if (strategy.retentionPlan.isNotBlank()) {
+                        FieldLabel("📈 Pola retensi penonton", modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                        PreBox(strategy.retentionPlan)
+                    }
+                    if (strategy.engagementTrigger.isNotBlank()) {
+                        FieldLabel("💬 Pemicu komen & share", modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                        PreBox(strategy.engagementTrigger)
+                    }
+                    FieldLabel("📝 Caption & tagar Reels siap salin", modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                    StudioTextField(
+                        value = strategy.caption,
+                        onValueChange = { nextCap ->
+                            onPlanDraftChanged(plan.copy(reelsStrategy = strategy.copy(caption = nextCap)))
+                        },
+                        placeholder = "Caption Facebook Reels dan tagar…",
+                        minLines = 3,
+                        testTag = "reels_caption_input"
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    StudioButton(
+                        text = "Salin caption Reels",
+                        onClick = { copyToClipboard(context, strategy.caption, onCopied) },
+                        icon = Icons.Rounded.ContentCopy,
+                        style = StudioBtnStyle.GOLD,
+                        small = true,
+                        enabled = strategy.caption.isNotBlank(),
+                        testTag = "copy_reels_caption_button"
+                    )
                 }
             }
 

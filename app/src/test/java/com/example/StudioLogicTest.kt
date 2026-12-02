@@ -115,4 +115,29 @@ class StudioLogicTest {
         val normSilent = AudioProcessor.normalizeTtsPcm(silent, sampleRate = sampleRate, channels = 1)
         assertEquals(silent.size, normSilent.size)
     }
+
+    @Test
+    fun `reelsStrategy and Facebook Reels research prompts are configured`() {
+        val emptyStrategy = com.example.model.ReelsStrategy()
+        assertEquals(false, emptyStrategy.hasContent)
+
+        val populated = com.example.model.ReelsStrategy(
+            angle = "Sudut pandang reflektif soal waktu",
+            hookConcept = "Berhenti sebentar, kapan terakhir kali kamu diam?",
+            retentionPlan = "Open loop tentang penyesalan kecil di akhir hari",
+            engagementTrigger = "Tanyakan hal apa yang paling ingin diulang penonton",
+            caption = "Kadang kita terlalu sibuk sampai lupa hidup. Menurutmu apa? #filosofi #reels"
+        )
+        assertTrue(populated.hasContent)
+
+        val plan = StoryPlan(title = "Nilai Waktu", reelsStrategy = populated)
+        assertEquals(populated, plan.reelsStrategy)
+
+        assertTrue(StudioConstants.REELS_RESEARCH_SYS.contains("hook_concept"))
+        assertTrue(StudioConstants.REELS_RESEARCH_SYS.contains("retention_plan"))
+        assertTrue(StudioConstants.REELS_RESEARCH_SYS.contains("engagement_trigger"))
+        assertTrue(StudioConstants.REELS_RESEARCH_SYS.contains("caption"))
+        assertTrue(StudioConstants.PLAN_SYS.contains("reels_strategy"))
+        assertTrue(StudioConstants.IDEA_SYS.contains("Facebook Reels"))
+    }
 }

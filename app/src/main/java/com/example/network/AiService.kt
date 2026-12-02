@@ -8,10 +8,13 @@ import com.example.media.AudioProcessor
 import com.example.model.AiException
 import com.example.model.AppSettings
 import com.example.model.ProjectData
+import com.example.model.ReelsStrategy
 import com.example.model.StoryIdea
 import com.example.model.StoryPlan
 import com.example.model.StudioConstants
 import com.example.model.normalizePlan
+import com.example.model.parseReelsStrategy
+import com.example.model.reelsStrategyToJson
 import com.example.model.stripMediaToJson
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -230,10 +233,47 @@ class AiService(private val repo: StudioRepository) {
         return ideas.take(8)
     }
 
-    fun generateOrRevisePlan(
+    fun researchReelsStrategy(
         settings: AppSettings,
         project: ProjectData,
         instruction: String? = null
+    ): ReelsStrategy {
+        val provOverride = project.opts.provider
+        val active = if (provOverride.isNotBlank() && provOverride in settings.providers) {
+            settings.copy(provider = provOverride)
+        } else settings
+
+        val o = project.opts
+        val styleTxt = StudioConstants.IMG_STYLES[o.style]?.label ?: "otomatis menyesuaikan cerita"
+        val sec = StudioConstants.DENSITY[o.density] ?: 3.5
+        val nsc = max(5, min(30, (o.target / sec).roundToInt()))
+        val instr = (instruction ?: "").trim()
+
+        val user = buildString {
+            appendLine("IDE / TOPIK PENGGUNA:")
+            appendLine(project.idea)
+            appendLine()
+            appendLine("TARGET PLATFORM: Facebook Reels (video vertikal 9:16)")
+            appendLine("- Durasi target: ${o.target} detik (±$nsc adegan)")
+            appendLine("- Bahasa narasi & caption: ${o.lang}")
+            appendLine("- Gaya visual: $styleTxt")
+            appendLine("- Nuansa/genre tambahan: ${o.tone.ifBlank { "-" }}")
+            if (instr.isNotEmpty()) {
+                appendLine("- Fokus revisi yang diminta pengguna: $instr")
+            }
+            appendLine()
+            append("Lakukan riset strategi Facebook Reels paling optimal sekarang.")
+        }
+
+        val raw = extractJson(callAi(active, StudioConstants.REELS_RESEARCH_SYS, user, temperature = 0.8))
+        return parseReelsStrategy(raw)
+    }
+
+    fun generateOrRevisePlan(
+        settings: AppSettings,
+        project: ProjectData,
+        instruction: String? = null,
+        onStageProgress: ((String) -> Unit)? = null
     ): StoryPlan {
         val provOverride = project.opts.provider
         val active = if (provOverride.isNotBlank() && provOverride in settings.providers) {
@@ -244,6 +284,16 @@ class AiService(private val repo: StudioRepository) {
         val styleTxt = StudioConstants.IMG_STYLES[o.style]?.label
             ?: "pilihkan yang paling cocok dengan cerita"
         val instr = (instruction ?: "").trim()
+        val existingPlan = project.plan
+
+        val research: ReelsStrategy = if (instr.isEmpty() || existingPlan == null || !existingPlan.reelsStrategy.hasContent) {
+            onStageProgress?.invoke("Tahap 1/2: AI meriset audiens, hook & retensi Facebook Reels…")
+            researchReelsStrategy(active, project, instr.takeIf { it.isNotEmpty() })
+        } else {
+            existingPlan.reelsStrategy
+        }
+
+        onStageProgress?.invoke("Tahap 2/2: AI menyusun naskah & storyboard berbasis riset…")
 
         val sysMsg = StudioConstants.PLAN_SYS
             .replace("%TRANS%", StudioConstants.TRANSITIONS.joinToString(", "))
@@ -252,22 +302,27 @@ class AiService(private val repo: StudioRepository) {
             .replace("%FX%", StudioConstants.FX_LIST.joinToString(", "))
             .replace("%GRADES%", StudioConstants.GRADES.joinToString(", "))
 
-        val user = if (instr.isNotEmpty() && project.plan != null) {
-            "RENCANA SAAT INI (JSON):\n" + stripMediaToJson(project.plan).toString() +
+        val researchJson = reelsStrategyToJson(research).toString()
+
+        val user = if (instr.isNotEmpty() && existingPlan != null) {
+            "BRIEF RISET FACEBOOK REELS:\n" + researchJson +
+                "\n\nRENCANA SAAT INI (JSON):\n" + stripMediaToJson(existingPlan).toString() +
                 "\n\nPERMINTAAN REVISI DARI PENGGUNA:\n" + instr +
-                "\n\nKeluarkan rencana LENGKAP yang sudah direvisi, struktur JSON sama. " +
+                "\n\nKeluarkan rencana LENGKAP yang sudah direvisi, struktur JSON sama (perbarui juga reels_strategy jika alur berubah). " +
                 "Bahasa narasi: ${o.lang}. Durasi target: ±${o.target} detik."
         } else {
             val sec = StudioConstants.DENSITY[o.density] ?: 3.5
             val nsc = max(5, min(30, (o.target / sec).roundToInt()))
-            "IDE CERITA:\n${project.idea}\n\nPARAMETER:\n- Durasi target: ${o.target} detik\n" +
+            "IDE CERITA:\n${project.idea}\n\n" +
+                "BRIEF RISET FACEBOOK REELS (WAJIB DIJADIKAN ACUAN UTAMA NASKAH):\n$researchJson\n\n" +
+                "PARAMETER:\n- Durasi target: ${o.target} detik\n" +
                 "- Jumlah adegan: $nsc (±1), sekitar ${sec} detik per adegan, 1 kalimat pendek per adegan\n" +
                 "- Bahasa narasi: ${o.lang}\n- Gaya visual: $styleTxt\n" +
-                "- Nuansa/genre tambahan: ${o.tone.ifBlank { "-" }}\n\nBuat rancangan lengkap sekarang."
+                "- Nuansa/genre tambahan: ${o.tone.ifBlank { "-" }}\n\nBuat rancangan lengkap berbasis riset sekarang."
         }
 
         val raw = extractJson(callAi(active, sysMsg, user, temperature = 0.85))
-        return normalizePlan(raw, o, if (instr.isNotEmpty()) project.plan else null)
+        return normalizePlan(raw, o, if (instr.isNotEmpty()) existingPlan else null, researchFallback = research)
     }
 
     fun geminiListModels(key: String, onlyImage: Boolean = false): List<String> {

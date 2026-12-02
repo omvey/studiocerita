@@ -79,8 +79,8 @@ fun IdeScreen(
         ) {
             StudioCard {
                 SectionHeader(
-                    title = "Ide Cerita",
-                    subtitle = "Tulis premis singkat atau minta rekomendasi dari AI",
+                    title = "Ide Cerita Facebook Reels",
+                    subtitle = "AI meriset hook 3 detik, retensi, & pemicu komen/share sebelum menulis naskah",
                     icon = Icons.Rounded.Lightbulb
                 )
                 Spacer(Modifier.height(14.dp))
