@@ -79,4 +79,40 @@ class StudioLogicTest {
         assertEquals("fmt ", String(wav, 12, 4, Charsets.US_ASCII))
         assertEquals("data", String(wav, 36, 4, Charsets.US_ASCII))
     }
+
+    @Test
+    fun `openRouter image config and presets are valid`() {
+        val cfg = com.example.model.OpenRouterImageConfig()
+        assertTrue(StudioConstants.OR_IMAGE_MODELS.isNotEmpty())
+        assertTrue(cfg.model in StudioConstants.OR_IMAGE_MODELS)
+    }
+
+    @Test
+    fun `normalizeTtsPcm trims outer silence and balances loudness`() {
+        val sampleRate = 24000
+        val totalFrames = sampleRate // 1.0s
+        val pcm = ByteArray(totalFrames * 2)
+        // Put quiet speech-like tone in middle [0.25s .. 0.75s) with peak 1200
+        for (f in (sampleRate / 4) until (sampleRate * 3 / 4)) {
+            val v = (kotlin.math.sin(2.0 * kotlin.math.PI * 220.0 * f / sampleRate) * 1200.0).toInt()
+            pcm[f * 2] = (v and 0xFF).toByte()
+            pcm[f * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+        }
+        val normalized = AudioProcessor.normalizeTtsPcm(pcm, sampleRate = sampleRate, channels = 1)
+        assertTrue("Normalized PCM should trim excess silence", normalized.size in 1000 until pcm.size)
+        assertEquals("PCM length must stay 16-bit frame aligned", 0, normalized.size % 2)
+        var maxSample = 0
+        for (i in 0 until normalized.size / 2) {
+            val s = ((normalized[i * 2].toInt() and 0xFF) or (normalized[i * 2 + 1].toInt() shl 8)).toShort().toInt()
+            val absS = kotlin.math.abs(s)
+            if (absS > maxSample) maxSample = absS
+        }
+        assertTrue("Normalized active level should be amplified cleanly", maxSample > 1200)
+        assertTrue("Normalized peak should respect headroom", maxSample <= 30000)
+
+        // All-silence input should not crash and stays intact or non-negative
+        val silent = ByteArray(2400)
+        val normSilent = AudioProcessor.normalizeTtsPcm(silent, sampleRate = sampleRate, channels = 1)
+        assertEquals(silent.size, normSilent.size)
+    }
 }

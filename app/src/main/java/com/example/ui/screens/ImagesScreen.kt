@@ -173,7 +173,11 @@ fun ImagesScreen(
         )
     }
 
-    val provLabel = if (settings.imageProvider == "gemini") "Gemini Nano Banana" else "Cloudflare Workers AI"
+    val provLabel = when (settings.imageProvider) {
+        "gemini" -> "Gemini Nano Banana"
+        "openrouter" -> "OpenRouter"
+        else -> "Cloudflare Workers AI"
+    }
     val styleLabel = StudioConstants.IMG_STYLES[plan.style.key]?.label ?: "kustom"
 
     Column(
@@ -243,7 +247,7 @@ fun ImagesScreen(
                         )
                     }
                 }
-                HintText("Dipakai oleh Nano Banana agar semua adegan meniru acuan ini. Tanpa acuan, gambar pertama yang jadi dipakai sebagai acuan adegan lainnya.")
+                HintText("Dipakai oleh Nano Banana / OpenRouter (model multimodal) agar semua adegan meniru acuan ini. Tanpa acuan, gambar pertama yang jadi dipakai sebagai acuan adegan lainnya.")
 
                 Spacer(Modifier.height(14.dp))
                 FlowRow(

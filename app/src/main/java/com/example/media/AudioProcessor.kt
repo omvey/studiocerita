@@ -61,6 +61,84 @@ object AudioProcessor {
         return out
     }
 
+    /**
+     * Trims excessive leading/trailing silence and normalizes active speech RMS loudness
+     * so every scene narration has uniform volume and crisp timing.
+     */
+    fun normalizeTtsPcm(
+        pcmBytes: ByteArray,
+        sampleRate: Int = 24000,
+        channels: Int = 1
+    ): ByteArray {
+        val bytesPerFrame = max(1, channels) * 2
+        val totalFrames = pcmBytes.size / bytesPerFrame
+        if (totalFrames < sampleRate / 10) return pcmBytes
+
+        val samples = ShortArray(totalFrames * channels)
+        for (i in samples.indices) {
+            val base = i * 2
+            samples[i] = ((pcmBytes[base].toInt() and 0xFF) or (pcmBytes[base + 1].toInt() shl 8)).toShort()
+        }
+
+        val framePeak = IntArray(totalFrames)
+        for (f in 0 until totalFrames) {
+            var p = 0
+            for (c in 0 until channels) {
+                val v = abs(samples[f * channels + c].toInt())
+                if (v > p) p = v
+            }
+            framePeak[f] = p
+        }
+
+        // Trim silence below ~ -42 dBFS (260 / 32768), keeping crisp padding
+        val trimThresh = 260
+        var firstActive = 0
+        while (firstActive < totalFrames && framePeak[firstActive] < trimThresh) firstActive++
+        var lastActive = totalFrames - 1
+        while (lastActive > firstActive && framePeak[lastActive] < trimThresh) lastActive--
+
+        if (firstActive >= lastActive) return pcmBytes
+
+        val padStart = (sampleRate * 0.05).toInt()
+        val padEnd = (sampleRate * 0.08).toInt()
+        val startF = max(0, firstActive - padStart)
+        val endF = min(totalFrames - 1, lastActive + padEnd)
+        val outFrames = endF - startF + 1
+
+        // Compute RMS over active speech frames (> -36 dBFS ~ 520)
+        var sumSq = 0.0
+        var activeSamples = 0L
+        var maxPeak = 1
+        for (f in startF..endF) {
+            if (framePeak[f] > maxPeak) maxPeak = framePeak[f]
+            if (framePeak[f] >= 520) {
+                for (c in 0 until channels) {
+                    val s = samples[f * channels + c].toDouble() / 32768.0
+                    sumSq += s * s
+                    activeSamples++
+                }
+            }
+        }
+        val activeRms = if (activeSamples > 0) sqrt(sumSq / activeSamples) else 0.0
+        val targetRms = 0.16 // ~ -16 dBFS uniform narration loudness
+        var gain = if (activeRms > 1e-4) (targetRms / activeRms) else 1.0
+        gain = gain.coerceIn(0.4, 4.0)
+        val maxGainForPeak = 29500.0 / maxPeak
+        if (gain > maxGainForPeak) gain = maxGainForPeak
+
+        val out = ByteArray(outFrames * bytesPerFrame)
+        for (f in 0 until outFrames) {
+            val srcF = startF + f
+            for (c in 0 until channels) {
+                val scaled = (samples[srcF * channels + c] * gain).toInt().coerceIn(-32768, 32767)
+                val dstIdx = (f * channels + c) * 2
+                out[dstIdx] = (scaled and 0xFF).toByte()
+                out[dstIdx + 1] = ((scaled ushr 8) and 0xFF).toByte()
+            }
+        }
+        return out
+    }
+
     private data class WavInfo(
         val audioFormat: Int,
         val channels: Int,

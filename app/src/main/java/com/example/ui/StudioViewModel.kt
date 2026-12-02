@@ -62,7 +62,8 @@ data class StudioUiState(
     val ttsJob: JobStatus = JobStatus(),
     val generatingTtsSceneId: Int? = null,
     val providerModels: Map<String, List<String>> = emptyMap(),
-    val geminiImageModels: List<String> = emptyList()
+    val geminiImageModels: List<String> = emptyList(),
+    val openRouterImageModels: List<String> = emptyList()
 )
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -541,78 +542,81 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val errors = ConcurrentHashMap<String, String>()
-                val doneCount = AtomicInteger(0)
-                val finishedCount = AtomicInteger(0)
-                val stopFlag = AtomicBoolean(false)
+                val errors = linkedMapOf<String, String>()
+                var doneCount = 0
+                var finishedCount = 0
                 val totalTodo = todo.size.coerceAtLeast(1)
 
-                val sem = Semaphore(2)
-                val jobs = todo.map { sid ->
-                    launch(Dispatchers.IO) {
-                        sem.withPermit {
-                            if (stopFlag.get()) return@withPermit
-                            try {
-                                val p2 = repo.loadProject(pid) ?: return@withPermit
-                                val p2Plan = p2.plan ?: return@withPermit
-                                val sc = p2Plan.scenes.firstOrNull { it.id == sid } ?: return@withPermit
-                                val res = ai.geminiTts(
-                                    settings = settings,
-                                    narration = sc.narration,
-                                    theme = p2Plan.theme,
-                                    narratorCue = p2Plan.narrator,
-                                    sceneMood = sc.mood,
-                                    voiceGender = validVoice
-                                )
-                                val file = repo.saveMediaBytes(pid, "tts_s$sid", res.extension, res.bytes)
-                                if (AudioProcessor.mediaDuration(file) <= 0.0) {
-                                    file.delete()
-                                    throw AiException("Audio TTS tidak terbaca.")
-                                }
-                                synchronized(repo) {
-                                    val p3 = repo.loadProject(pid) ?: return@synchronized
-                                    val p3Plan = p3.plan ?: return@synchronized
-                                    val oldName = p3Plan.scenes.firstOrNull { it.id == sid }?.audio
-                                    if (oldName != null && oldName != file.name) {
-                                        File(repo.mediaDir(pid), oldName).takeIf { it.exists() }?.delete()
+                for (sid in todo) {
+                    try {
+                        val p2 = repo.loadProject(pid) ?: continue
+                        val p2Plan = p2.plan ?: continue
+                        val sc = p2Plan.scenes.firstOrNull { it.id == sid } ?: continue
+                        val res = ai.geminiTts(
+                            settings = settings,
+                            narration = sc.narration,
+                            theme = p2Plan.theme,
+                            narratorCue = p2Plan.narrator,
+                            sceneMood = sc.mood,
+                            voiceGender = validVoice
+                        )
+                        val file = repo.saveMediaBytes(pid, "tts_s$sid", res.extension, res.bytes)
+                        if (AudioProcessor.mediaDuration(file) <= 0.0) {
+                            file.delete()
+                            throw AiException("Audio TTS tidak terbaca.")
+                        }
+                        synchronized(repo) {
+                            val p3 = repo.loadProject(pid) ?: return@synchronized
+                            val p3Plan = p3.plan ?: return@synchronized
+                            val oldName = p3Plan.scenes.firstOrNull { it.id == sid }?.audio
+                            if (oldName != null && oldName != file.name) {
+                                File(repo.mediaDir(pid), oldName).takeIf { it.exists() }?.delete()
+                            }
+                            val updated = p3.copy(
+                                ttsVoice = validVoice,
+                                plan = p3Plan.copy(
+                                    scenes = p3Plan.scenes.map {
+                                        if (it.id == sid) it.copy(audio = file.name) else it
                                     }
-                                    val updated = p3.copy(
-                                        ttsVoice = validVoice,
-                                        plan = p3Plan.copy(
-                                            scenes = p3Plan.scenes.map {
-                                                if (it.id == sid) it.copy(audio = file.name) else it
-                                            }
-                                        )
-                                    )
-                                    repo.saveProject(updated)
-                                    if (_uiState.value.currentProject?.id == pid) {
-                                        _uiState.update { it.copy(currentProject = updated) }
-                                    }
-                                }
-                                doneCount.incrementAndGet()
-                            } catch (e: Exception) {
-                                val msg = e.message ?: "Error TTS"
-                                errors[sid.toString()] = msg
-                                if (listOf("API key", "401", "403").any { it in msg }) {
-                                    stopFlag.set(true)
-                                }
-                            } finally {
-                                val fin = finishedCount.incrementAndGet()
-                                updateTtsJob(
-                                    pid,
-                                    JobStatus(
-                                        state = "running",
-                                        progress = (100 * fin / totalTodo),
-                                        message = "Membuat suara TTS… $fin/$totalTodo",
-                                        errors = errors.toMap(),
-                                        done = doneCount.get()
-                                    )
                                 )
+                            )
+                            repo.saveProject(updated)
+                            if (_uiState.value.currentProject?.id == pid) {
+                                _uiState.update { it.copy(currentProject = updated) }
                             }
                         }
+                        doneCount++
+                    } catch (e: Exception) {
+                        val msg = e.message ?: "Error TTS"
+                        errors[sid.toString()] = msg
+                        if (listOf("API key", "401", "403").any { it in msg }) {
+                            finishedCount++
+                            updateTtsJob(
+                                pid,
+                                JobStatus(
+                                    state = "running",
+                                    progress = (100 * finishedCount / totalTodo),
+                                    message = "Membuat suara TTS… $finishedCount/$totalTodo",
+                                    errors = errors.toMap(),
+                                    done = doneCount
+                                )
+                            )
+                            break
+                        }
+                    } finally {
+                        finishedCount++
+                        updateTtsJob(
+                            pid,
+                            JobStatus(
+                                state = "running",
+                                progress = (100 * finishedCount / totalTodo),
+                                message = "Membuat suara TTS… $finishedCount/$totalTodo",
+                                errors = errors.toMap(),
+                                done = doneCount
+                            )
+                        )
                     }
                 }
-                jobs.forEach { it.join() }
 
                 val finalErrs = errors.toMap()
                 val doneMsg = if (finalErrs.isEmpty()) "TTS selesai" else "Selesai dengan ${finalErrs.size} error"
@@ -623,7 +627,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         progress = 100,
                         message = doneMsg,
                         errors = finalErrs,
-                        done = doneCount.get()
+                        done = doneCount
                     )
                 )
                 showToast(
@@ -710,14 +714,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val settings = _uiState.value.settings
-        if (settings.imageProvider == "gemini") {
-            if ((settings.providers["gemini"]?.key ?: "").isBlank()) {
-                showToast("Isi API key Gemini di ⚙ Pengaturan dulu (dipakai untuk Nano Banana).", isError = true)
-                return
+        when (settings.imageProvider) {
+            "gemini" -> {
+                if ((settings.providers["gemini"]?.key ?: "").isBlank()) {
+                    showToast("Isi API key Gemini di ⚙ Pengaturan dulu (dipakai untuk Nano Banana).", isError = true)
+                    return
+                }
             }
-        } else if (settings.cf.accountId.isBlank() || settings.cf.token.isBlank()) {
-            showToast("Isi Cloudflare Account ID & API Token di ⚙ Pengaturan dulu.", isError = true)
-            return
+            "openrouter" -> {
+                if ((settings.providers["openrouter"]?.key ?: "").isBlank()) {
+                    showToast("Isi API key OpenRouter di ⚙ Pengaturan dulu.", isError = true)
+                    return
+                }
+            }
+            else -> {
+                if (settings.cf.accountId.isBlank() || settings.cf.token.isBlank()) {
+                    showToast("Isi Cloudflare Account ID & API Token di ⚙ Pengaturan dulu.", isError = true)
+                    return
+                }
+            }
         }
 
         val initialStatus = JobStatus(state = "running", progress = 0, message = "Menyiapkan…")
@@ -725,7 +740,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val gem = settings.imageProvider == "gemini"
+                val useRefs = settings.imageProvider == "gemini" || settings.imageProvider == "openrouter"
                 val todo = plan.scenes
                     .filter { (ids == null || it.id in ids) && (force || it.image == null) }
                     .map { it.id }
@@ -760,7 +775,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         val p2 = repo.loadProject(pid) ?: return
                         val p2Plan = p2.plan ?: return
                         val sc = p2Plan.scenes.firstOrNull { it.id == sid } ?: return
-                        val refs = if (gem) {
+                        val refs = if (useRefs) {
                             getRefs(sid).mapNotNull { BitmapFactory.decodeFile(it.absolutePath) }
                         } else null
                         val seed = p2.seed + sid * 7 + (if (force) Random.nextInt(1, 9999) else 0)
@@ -809,7 +824,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
 
-                if (gem && todo.isNotEmpty() && getRefs(todo.first()).isEmpty()) {
+                if (useRefs && todo.isNotEmpty() && getRefs(todo.first()).isEmpty()) {
                     val anchorId = todo.removeAt(0)
                     updateImageJob(
                         pid,
@@ -818,7 +833,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     work(anchorId)
                 }
 
-                val sem = Semaphore(if (gem) 2 else 3)
+                val sem = Semaphore(if (useRefs) 2 else 3)
                 val jobs = todo.map { sid ->
                     launch(Dispatchers.IO) {
                         sem.withPermit {
@@ -993,6 +1008,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 showToast("${models.size} model gambar ditemukan ✓")
             } catch (e: Exception) {
                 showToast(e.message ?: "Gagal ambil daftar model gambar", isError = true)
+            }
+        }
+    }
+
+    fun loadOpenRouterImageModels(openRouterKey: String) {
+        if (openRouterKey.isBlank()) {
+            showToast("Isi API key OpenRouter dulu (di bagian OpenRouter)", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val models = withContext(Dispatchers.IO) {
+                    ai.openRouterImageModels(openRouterKey)
+                }
+                _uiState.update { it.copy(openRouterImageModels = models) }
+                showToast("${models.size} model gambar OpenRouter ditemukan ✓")
+            } catch (e: Exception) {
+                showToast(e.message ?: "Gagal ambil daftar model gambar OpenRouter", isError = true)
             }
         }
     }

@@ -619,11 +619,317 @@ class AiService(private val repo: StudioRepository) {
         throw AiException("Gemini tidak mengembalikan gambar ($why). $txt".trim())
     }
 
-    fun generateImage(settings: AppSettings, prompt: String, seed: Int? = null, refs: List<Bitmap>? = null): Bitmap {
-        val bmp = if (settings.imageProvider == "gemini") {
-            geminiImage(settings, prompt, refs)
+    fun openRouterImageModels(key: String): List<String> {
+        val cleanKey = key.trim()
+        if (cleanKey.isEmpty()) throw AiException("Isi API key OpenRouter dulu.")
+        val ids = linkedSetOf<String>()
+
+        fun fetchIds(url: String) {
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("Authorization", "Bearer $cleanKey")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code != 200) return
+                val body = resp.body?.string() ?: return
+                val data = JSONObject(body).optJSONArray("data") ?: return
+                for (i in 0 until data.length()) {
+                    val item = data.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "").trim()
+                    if (id.isNotEmpty()) ids.add(id)
+                }
+            }
+        }
+
+        try {
+            fetchIds("https://openrouter.ai/api/v1/images/models")
+        } catch (_: Exception) {
+        }
+        try {
+            fetchIds("https://openrouter.ai/api/v1/models?output_modalities=image")
+        } catch (_: Exception) {
+        }
+        if (ids.isEmpty()) {
+            throw AiException("Gagal mengambil daftar model gambar OpenRouter. Periksa API key atau koneksi.")
+        }
+        return ids.toList().sorted()
+    }
+
+    private fun decodeImagePayloadUrl(urlOrData: String): Bitmap {
+        val trimmed = urlOrData.trim()
+        val bytes = if (trimmed.startsWith("data:", ignoreCase = true) && ";base64," in trimmed) {
+            val b64 = trimmed.substringAfter(";base64,")
+            Base64.decode(b64, Base64.DEFAULT)
         } else {
-            cfGenerate(settings, prompt, seed)
+            val dlReq = Request.Builder().url(trimmed).get().build()
+            client.newCall(dlReq).execute().use { dlResp ->
+                if (!dlResp.isSuccessful) {
+                    throw AiException("Gagal mengunduh gambar dari OpenRouter (${dlResp.code}).")
+                }
+                dlResp.body?.bytes() ?: throw AiException("File gambar dari OpenRouter kosong.")
+            }
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw AiException("Data gambar dari OpenRouter tidak bisa dibaca.")
+    }
+
+    private fun isDedicatedOpenRouterImageModel(model: String): Boolean {
+        val low = model.lowercase()
+        return listOf(
+            "black-forest-labs/", "bytedance-seed/", "recraft/", "krea/", "sourceful/", "x-ai/", "stabilityai/"
+        ).any { low.startsWith(it) }
+    }
+
+    fun openRouterImage(
+        settings: AppSettings,
+        prompt: String,
+        refs: List<Bitmap>? = null,
+        forceEndpoint: String? = null
+    ): Bitmap {
+        val key = settings.providers["openrouter"]?.key?.trim() ?: ""
+        if (key.isEmpty()) {
+            throw AiException("API key OpenRouter belum diisi di ⚙ Pengaturan.")
+        }
+        val model = settings.orimg.model.trim().ifEmpty { "google/gemini-2.5-flash-image-preview" }
+        val useImagesEndpoint = when (forceEndpoint) {
+            "images" -> true
+            "chat" -> false
+            else -> isDedicatedOpenRouterImageModel(model) && refs.isNullOrEmpty()
+        }
+
+        return if (useImagesEndpoint) {
+            callOpenRouterImagesEndpoint(settings, key, model, prompt, refs, allowFallback = forceEndpoint == null)
+        } else {
+            callOpenRouterChatImageEndpoint(settings, key, model, prompt, refs, allowFallback = forceEndpoint == null)
+        }
+    }
+
+    private fun callOpenRouterImagesEndpoint(
+        settings: AppSettings,
+        key: String,
+        model: String,
+        prompt: String,
+        refs: List<Bitmap>?,
+        allowFallback: Boolean
+    ): Bitmap {
+        val body = JSONObject().apply {
+            put("model", model)
+            put("prompt", prompt.take(1900))
+            put("aspect_ratio", "9:16")
+            put("response_format", "b64_json")
+        }
+
+        var statusCode = 0
+        var respText = ""
+        for (attempt in 0 until 4) {
+            val req = Request.Builder()
+                .url("https://openrouter.ai/api/v1/images")
+                .addHeader("Authorization", "Bearer $key")
+                .addHeader("HTTP-Referer", "https://studiocerita.app")
+                .addHeader("X-Title", "Studio Cerita")
+                .post(body.toString().toRequestBody(jsonMedia))
+                .build()
+            try {
+                client.newCall(req).execute().use { resp ->
+                    statusCode = resp.code
+                    respText = resp.body?.string() ?: ""
+                }
+            } catch (e: IOException) {
+                if (attempt < 3) {
+                    Thread.sleep(4000L)
+                    continue
+                }
+                throw AiException("Koneksi ke OpenRouter gagal: ${e.message}")
+            }
+
+            if (statusCode in listOf(429, 500, 502, 503, 504) && attempt < 3) {
+                Thread.sleep(5000L * (attempt + 1))
+                continue
+            }
+            val low = respText.lowercase()
+            if (statusCode == 400 && ("aspect_ratio" in low || "response_format" in low) && (body.has("aspect_ratio") || body.has("response_format"))) {
+                body.remove("aspect_ratio")
+                body.remove("response_format")
+                continue
+            }
+            break
+        }
+
+        if (statusCode != 200) {
+            val low = respText.lowercase()
+            if (allowFallback && (statusCode in listOf(400, 404, 405)) &&
+                ("chat/completions" in low || "not found" in low || "endpoint" in low || "not supported" in low)
+            ) {
+                return callOpenRouterChatImageEndpoint(settings, key, model, prompt, refs, allowFallback = false)
+            }
+            val msg = try {
+                JSONObject(respText).optJSONObject("error")?.optString("message", respText.take(250)) ?: respText.take(250)
+            } catch (_: Exception) {
+                respText.take(250)
+            }
+            throw AiException("OpenRouter error $statusCode: $msg")
+        }
+
+        val j = try {
+            JSONObject(respText)
+        } catch (_: Exception) {
+            throw AiException("Respons OpenRouter tidak valid.")
+        }
+        val data = j.optJSONArray("data")
+        if (data != null && data.length() > 0) {
+            val item = data.optJSONObject(0)
+            val b64 = item?.optString("b64_json", "") ?: ""
+            if (b64.isNotEmpty()) {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw AiException("Data gambar dari OpenRouter tidak bisa dibaca.")
+            }
+            val url = item?.optString("url", "")?.takeIf { it.isNotBlank() }
+                ?: item?.optJSONObject("image_url")?.optString("url", "")
+            if (!url.isNullOrBlank()) {
+                return decodeImagePayloadUrl(url)
+            }
+        }
+        throw AiException("OpenRouter tidak mengembalikan gambar.")
+    }
+
+    private fun callOpenRouterChatImageEndpoint(
+        settings: AppSettings,
+        key: String,
+        model: String,
+        prompt: String,
+        refs: List<Bitmap>?,
+        allowFallback: Boolean
+    ): Bitmap {
+        val contentArr = JSONArray()
+        val finalText = if (!refs.isNullOrEmpty()) {
+            refs.take(2).forEach { im ->
+                contentArr.put(JSONObject().apply {
+                    put("type", "image_url")
+                    put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${jpegBase64(im)}"))
+                })
+            }
+            "The attached reference image(s) show the recurring characters and exact art style. Keep the same characters (face, hair, clothes, colors) and exact art style. Draw this NEW vertical 9:16 scene (do not copy the reference composition): $prompt"
+        } else {
+            prompt
+        }
+        contentArr.put(JSONObject().apply {
+            put("type", "text")
+            put("text", finalText)
+        })
+
+        val body = JSONObject().apply {
+            put("model", model)
+            put("modalities", JSONArray().put("image").put("text"))
+            put("image_config", JSONObject().put("aspect_ratio", "9:16"))
+            put("messages", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("content", contentArr)
+            }))
+        }
+
+        var statusCode = 0
+        var respText = ""
+        for (attempt in 0 until 4) {
+            val req = Request.Builder()
+                .url("https://openrouter.ai/api/v1/chat/completions")
+                .addHeader("Authorization", "Bearer $key")
+                .addHeader("HTTP-Referer", "https://studiocerita.app")
+                .addHeader("X-Title", "Studio Cerita")
+                .post(body.toString().toRequestBody(jsonMedia))
+                .build()
+            try {
+                client.newCall(req).execute().use { resp ->
+                    statusCode = resp.code
+                    respText = resp.body?.string() ?: ""
+                }
+            } catch (e: IOException) {
+                if (attempt < 3) {
+                    Thread.sleep(4000L)
+                    continue
+                }
+                throw AiException("Koneksi ke OpenRouter gagal: ${e.message}")
+            }
+
+            if (statusCode in listOf(429, 500, 502, 503, 504) && attempt < 3) {
+                Thread.sleep(5000L * (attempt + 1))
+                continue
+            }
+            val low = respText.lowercase()
+            if (statusCode == 400 && ("image_config" in low || "aspect_ratio" in low) && body.has("image_config")) {
+                body.remove("image_config")
+                continue
+            }
+            break
+        }
+
+        if (statusCode != 200) {
+            val low = respText.lowercase()
+            if (allowFallback && statusCode in listOf(400, 404, 405) &&
+                ("images" in low || "modalit" in low || "not supported" in low)
+            ) {
+                return callOpenRouterImagesEndpoint(settings, key, model, prompt, refs, allowFallback = false)
+            }
+            val msg = try {
+                JSONObject(respText).optJSONObject("error")?.optString("message", respText.take(250)) ?: respText.take(250)
+            } catch (_: Exception) {
+                respText.take(250)
+            }
+            val hint = when (statusCode) {
+                402 -> " → saldo/kredit OpenRouter tidak cukup untuk model gambar ini."
+                401, 403 -> " → cek API key OpenRouter di ⚙ Pengaturan."
+                else -> ""
+            }
+            throw AiException("OpenRouter error $statusCode: $msg$hint")
+        }
+
+        val j = try {
+            JSONObject(respText)
+        } catch (_: Exception) {
+            throw AiException("Respons OpenRouter tidak valid.")
+        }
+
+        val choices = j.optJSONArray("choices") ?: JSONArray()
+        for (i in 0 until choices.length()) {
+            val msg = choices.optJSONObject(i)?.optJSONObject("message") ?: continue
+            val imgs = msg.optJSONArray("images")
+            if (imgs != null) {
+                for (k in 0 until imgs.length()) {
+                    val imObj = imgs.optJSONObject(k) ?: continue
+                    val u = imObj.optJSONObject("image_url")?.optString("url", "")
+                        ?.ifBlank { imObj.optString("url", "") }
+                        ?: imObj.optString("url", "")
+                    if (u.isNotBlank()) return decodeImagePayloadUrl(u)
+                }
+            }
+            val contentVal = msg.opt("content")
+            if (contentVal is JSONArray) {
+                for (k in 0 until contentVal.length()) {
+                    val part = contentVal.optJSONObject(k) ?: continue
+                    val u = part.optJSONObject("image_url")?.optString("url", "")
+                    if (!u.isNullOrBlank()) return decodeImagePayloadUrl(u)
+                    val b64 = part.optJSONObject("inline_data")?.optString("data", "")
+                        ?: part.optJSONObject("inlineData")?.optString("data", "")
+                    if (!b64.isNullOrBlank()) {
+                        val bytes = Base64.decode(b64, Base64.DEFAULT)
+                        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: throw AiException("Data gambar OpenRouter tidak terbaca.")
+                    }
+                }
+            } else if (contentVal is String && "data:image/" in contentVal) {
+                val m = Regex("(data:image/[\\w+.-]+;base64,[A-Za-z0-9+/=]+)").find(contentVal)
+                if (m != null) return decodeImagePayloadUrl(m.groupValues[1])
+            }
+        }
+        throw AiException("Model OpenRouter tidak mengembalikan gambar. Coba pilih model gambar lain di ⚙ Pengaturan.")
+    }
+
+    fun generateImage(settings: AppSettings, prompt: String, seed: Int? = null, refs: List<Bitmap>? = null): Bitmap {
+        val bmp = when (settings.imageProvider) {
+            "gemini" -> geminiImage(settings, prompt, refs)
+            "openrouter" -> openRouterImage(settings, prompt, refs)
+            else -> cfGenerate(settings, prompt, seed)
         }
         val maxSide = 1792
         return if (bmp.width > maxSide || bmp.height > maxSide) {
@@ -644,7 +950,11 @@ class AiService(private val repo: StudioRepository) {
         val sec = ((System.currentTimeMillis() - t0) / 100.0).roundToInt() / 10.0
         val size = "${img.width}x${img.height}"
         img.recycle()
-        val model = if (settings.imageProvider == "gemini") settings.gimg.model else settings.cf.model
+        val model = when (settings.imageProvider) {
+            "gemini" -> settings.gimg.model
+            "openrouter" -> settings.orimg.model
+            else -> settings.cf.model
+        }
         return ImageTestResult(size, sec, model)
     }
 
@@ -672,12 +982,12 @@ class AiService(private val repo: StudioRepository) {
         val themeStyle = StudioConstants.THEME_VOICE_STYLES[theme]
             ?: StudioConstants.THEME_VOICE_STYLES["dongeng"]!!
 
+        // Keep an identical, anchored vocal profile across every scene so timbre, pitch, and speed stay consistent.
         val prompt = buildString {
-            appendLine("Bacakan teks narasi berikut dalam bahasa Indonesia yang fasih, alami, dan jelas.")
-            appendLine("Tema cerita: $themeLabel. Gaya bicara: $themeStyle.")
-            if (sceneMood.isNotBlank()) appendLine("Suasana adegan: $sceneMood.")
-            if (narratorCue.isNotBlank()) appendLine("Arahan narator: $narratorCue.")
-            append("Bacakan HANYA kalimat di bawah ini tanpa menambahkan kata pengantar atau komentar apa pun:\n\n$cleanText")
+            append("Bacakan dengan satu suara narator bahasa Indonesia yang stabil, konsisten warna suaranya, ")
+            append("terjaga nada dasar, volume, dan kecepatannya, tanpa perubahan karakter suara. ")
+            append("Gaya bicara tema $themeLabel ($themeStyle): ")
+            append("\"$cleanText\"")
         }
 
         val defaultModels = listOf("gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview")
@@ -709,6 +1019,7 @@ class AiService(private val repo: StudioRepository) {
             })
         }
         val genCfg = JSONObject().apply {
+            put("temperature", 0.0)
             put("responseModalities", JSONArray().put("AUDIO"))
             put("speechConfig", speechCfg)
         }
@@ -748,6 +1059,10 @@ class AiService(private val repo: StudioRepository) {
             val low = respText.lowercase()
             if (statusCode == 400 && ("language" in low || "unknown name" in low) && speechCfg.has("languageCode")) {
                 speechCfg.remove("languageCode")
+                continue
+            }
+            if (statusCode == 400 && "temperature" in low && genCfg.has("temperature")) {
+                genCfg.remove("temperature")
                 continue
             }
             break
@@ -819,8 +1134,9 @@ class AiService(private val repo: StudioRepository) {
                     else -> {
                         val rate = Regex("rate=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
                         val ch = Regex("channels=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                        val normPcm = AudioProcessor.normalizeTtsPcm(rawBytes, sampleRate = rate, channels = ch)
                         TtsAudioResult(
-                            bytes = AudioProcessor.wrapPcmAsWav(rawBytes, sampleRate = rate, channels = ch, bitsPerSample = 16),
+                            bytes = AudioProcessor.wrapPcmAsWav(normPcm, sampleRate = rate, channels = ch, bitsPerSample = 16),
                             extension = "wav"
                         )
                     }

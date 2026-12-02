@@ -9,6 +9,7 @@ import com.example.model.AppSettings
 import com.example.model.AudioCut
 import com.example.model.CloudflareConfig
 import com.example.model.GeminiImageConfig
+import com.example.model.OpenRouterImageConfig
 import com.example.model.ProjectData
 import com.example.model.ProjectOptions
 import com.example.model.ProjectSummary
@@ -94,6 +95,10 @@ class StudioRepository(private val context: Context) {
             val gimg = if (gimgObj != null) {
                 GeminiImageConfig(model = gimgObj.optString("model", defaults.gimg.model))
             } else defaults.gimg
+            val orimgObj = saved.optJSONObject("orimg")
+            val orimg = if (orimgObj != null) {
+                OpenRouterImageConfig(model = orimgObj.optString("model", defaults.orimg.model))
+            } else defaults.orimg
 
             AppSettings(
                 provider = saved.optString("provider", defaults.provider),
@@ -101,6 +106,7 @@ class StudioRepository(private val context: Context) {
                 cf = cf,
                 imageProvider = saved.optString("image_provider", defaults.imageProvider),
                 gimg = gimg,
+                orimg = orimg,
                 quality = saved.optString("quality", defaults.quality),
                 layout = saved.optString("layout", defaults.layout),
                 brand = saved.optString("brand", defaults.brand),
@@ -137,6 +143,9 @@ class StudioRepository(private val context: Context) {
             put("image_provider", s.imageProvider)
             put("gimg", JSONObject().apply {
                 put("model", s.gimg.model)
+            })
+            put("orimg", JSONObject().apply {
+                put("model", s.orimg.model)
             })
             put("quality", s.quality)
             put("layout", s.layout)

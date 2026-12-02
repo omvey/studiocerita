@@ -80,8 +80,10 @@ fun SettingsScreen(
     hasCustomFont: Boolean,
     providerModels: Map<String, List<String>>,
     geminiImageModels: List<String>,
+    openRouterImageModels: List<String>,
     onLoadProviderModels: (String, String, String?) -> Unit,
     onLoadGeminiImageModels: (String) -> Unit,
+    onLoadOpenRouterImageModels: (String) -> Unit,
     onTestImage: (AppSettings) -> Unit,
     onUploadFont: (Uri) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
@@ -99,7 +101,8 @@ fun SettingsScreen(
     val textProviderOptions = draft.providers.entries.map { it.key to it.value.label }
     val imgProviderOptions = listOf(
         "cloudflare" to "Cloudflare Workers AI",
-        "gemini" to "Gemini Nano Banana"
+        "gemini" to "Gemini Nano Banana",
+        "openrouter" to "OpenRouter"
     )
     val qualityOptions = StudioConstants.QUALITY.entries.map { it.key to it.value.label }
     val layoutOptions = StudioConstants.LAYOUT_OPTIONS.entries.map { it.key to it.value }
@@ -288,6 +291,45 @@ fun SettingsScreen(
                             "Memakai API key Gemini di atas. Tokoh & gaya dijaga konsisten lewat gambar acuan. Model gambar Gemini berbayar per gambar dan sebagian akun butuh billing aktif."
                         }
                     )
+                } else if (draft.imageProvider == "openrouter") {
+                    FieldLabel("Model gambar OpenRouter")
+                    StudioTextField(
+                        value = draft.orimg.model,
+                        onValueChange = { v -> draft = draft.copy(orimg = draft.orimg.copy(model = v)) },
+                        placeholder = "google/gemini-2.5-flash-image-preview"
+                    )
+                    val combinedOrModels = (StudioConstants.OR_IMAGE_MODELS.keys + openRouterImageModels).distinct()
+                    if (combinedOrModels.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        StudioDropdown(
+                            selectedKey = draft.orimg.model,
+                            options = combinedOrModels.map { id ->
+                                id to (StudioConstants.OR_IMAGE_MODELS[id] ?: id)
+                            },
+                            onSelected = { chosen ->
+                                draft = draft.copy(orimg = draft.orimg.copy(model = chosen))
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    StudioButton(
+                        text = "Cek model gambar",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = {
+                            val orKey = draft.providers["openrouter"]?.key?.trim() ?: ""
+                            onLoadOpenRouterImageModels(orKey)
+                        },
+                        style = StudioBtnStyle.SECONDARY,
+                        small = true,
+                        testTag = "load_openrouter_image_models_button"
+                    )
+                    HintText(
+                        if (openRouterImageModels.isNotEmpty()) {
+                            "${openRouterImageModels.size} model gambar OpenRouter ditemukan. Memakai API key OpenRouter di bagian Penyedia AI Teks di atas."
+                        } else {
+                            "Memakai API key OpenRouter di bagian Penyedia AI Teks di atas. Mendukung model multimodal (Gemini, GPT-Image) maupun generator gambar khusus (FLUX, Seedream); membutuhkan saldo kredit OpenRouter."
+                        }
+                    )
                 } else {
                     HorizontalDivider(
                         modifier = Modifier.padding(top = 14.dp),
@@ -463,6 +505,7 @@ fun SettingsScreen(
                                 model = draft.cf.model.trim()
                             ),
                             gimg = draft.gimg.copy(model = draft.gimg.model.trim()),
+                            orimg = draft.orimg.copy(model = draft.orimg.model.trim()),
                             brand = draft.brand.trim(),
                             outroTitle = draft.outroTitle.trim(),
                             outroSub = draft.outroSub.trim()

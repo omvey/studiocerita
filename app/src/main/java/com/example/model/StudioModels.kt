@@ -35,6 +35,13 @@ object StudioConstants {
         "@cf/stabilityai/stable-diffusion-xl-base-1.0" to "SDXL Base (lebih lambat, bisa 9:16)"
     )
 
+    val OR_IMAGE_MODELS = linkedMapOf(
+        "google/gemini-2.5-flash-image-preview" to "Gemini 2.5 Flash Image (cepat, dukung acuan)",
+        "openai/gpt-5-image-mini" to "GPT-5 Image Mini",
+        "black-forest-labs/flux.2-pro" to "FLUX.2 Pro (kualitas tinggi)",
+        "bytedance-seed/seedream-4.5" to "Seedream 4.5 (detail tajam)"
+    )
+
     val QUALITY = linkedMapOf(
         "ringan" to QualityPreset("ringan", "Ringan 540p", 540, 960, 15),
         "normal" to QualityPreset("normal", "Normal 720p", 720, 1280, 24),
@@ -254,12 +261,17 @@ data class GeminiImageConfig(
     val model: String = "gemini-nano-banana-2.1"
 )
 
+data class OpenRouterImageConfig(
+    val model: String = "google/gemini-2.5-flash-image-preview"
+)
+
 data class AppSettings(
     val provider: String = "gemini",
     val providers: Map<String, ProviderConfig> = defaultProviders(),
     val cf: CloudflareConfig = CloudflareConfig(),
     val imageProvider: String = "cloudflare",
     val gimg: GeminiImageConfig = GeminiImageConfig(),
+    val orimg: OpenRouterImageConfig = OpenRouterImageConfig(),
     val quality: String = "normal",
     val layout: String = "auto",
     val brand: String = "",
