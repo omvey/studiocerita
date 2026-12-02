@@ -393,7 +393,7 @@ fun StudioCeritaApp(vm: StudioViewModel = viewModel()) {
                                     }
                                 },
                                 onReviseWithAi = { edited, instr -> vm.revisePlanWithAi(edited, instr) },
-                                onCopied = { vm.showToast("Caption Reels disalin ✓") },
+                                onCopied = { vm.showToast("Disalin ✓") },
                                 onToastError = { vm.showToast(it, isError = true) },
                                 onBack = { edited ->
                                     vm.navigate(StudioScreen.NEW, autoSavePlan = edited)
@@ -439,6 +439,7 @@ fun StudioCeritaApp(vm: StudioViewModel = viewModel()) {
                                 onGenerateAllForce = { vm.generateImages(ids = null, force = true) },
                                 onGenerateOne = { sid -> vm.generateImages(ids = listOf(sid), force = true) },
                                 onUploadSceneImage = { sid, uri -> vm.uploadSceneImage(sid, uri) },
+                                onCopied = { vm.showToast("Prompt gambar disalin ✓") },
                                 onNextRender = { go(StudioScreen.RENDER) },
                                 onBack = { go(StudioScreen.VOICE) }
                             )

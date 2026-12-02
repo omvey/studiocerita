@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,7 @@ import com.example.ui.components.StudioButton
 import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioProgressBar
 import com.example.ui.components.TagChip
+import com.example.ui.components.copyToClipboard
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -94,6 +97,7 @@ fun ImagesScreen(
     onGenerateAllForce: () -> Unit,
     onGenerateOne: (Int) -> Unit,
     onUploadSceneImage: (Int, Uri) -> Unit,
+    onCopied: () -> Unit,
     onNextRender: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -101,6 +105,7 @@ fun ImagesScreen(
 
     val plan = project.plan ?: return
     val scenes = plan.scenes
+    val context = LocalContext.current
     val readyCount = scenes.count { sc ->
         sc.image != null && File(imgDir, sc.image).exists()
     }
@@ -270,6 +275,19 @@ fun ImagesScreen(
                         enabled = jobStatus.state != "running",
                         testTag = "regenerate_all_images_button"
                     )
+                    StudioButton(
+                        text = "Salin semua prompt",
+                        onClick = {
+                            val allPrompts = scenes.joinToString("\n\n") { sc ->
+                                "Adegan ${sc.id} (${sc.title}):\n${finalPrompt(plan, sc)}"
+                            }
+                            copyToClipboard(context, allPrompts, onCopied)
+                        },
+                        icon = Icons.Rounded.ContentCopy,
+                        style = StudioBtnStyle.SECONDARY,
+                        small = true,
+                        testTag = "copy_all_prompts_button"
+                    )
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -406,7 +424,19 @@ fun ImagesScreen(
                             )
                         }
                         AnimatedVisibility(visible = promptExpanded) {
-                            PreBox(finalPrompt(plan, sc))
+                            val scenePrompt = finalPrompt(plan, sc)
+                            Column {
+                                PreBox(scenePrompt)
+                                Spacer(Modifier.height(6.dp))
+                                StudioButton(
+                                    text = "Salin prompt gambar",
+                                    onClick = { copyToClipboard(context, scenePrompt, onCopied) },
+                                    icon = Icons.Rounded.ContentCopy,
+                                    style = StudioBtnStyle.SECONDARY,
+                                    small = true,
+                                    testTag = "copy_scene_prompt_${sc.id}"
+                                )
+                            }
                         }
                     }
                 }

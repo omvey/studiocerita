@@ -57,6 +57,7 @@ import com.example.model.ScenePlan
 import com.example.model.StoryCharacter
 import com.example.model.StoryPlan
 import com.example.model.StudioConstants
+import com.example.model.finalPrompt
 import com.example.model.wordsOf
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.FieldLabel
@@ -369,6 +370,21 @@ fun PlanScreen(
                         value = sc.imagePrompt,
                         onValueChange = { updateScene { s -> s.copy(imagePrompt = it) } },
                         minLines = 3
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    StudioButton(
+                        text = "Salin prompt gambar",
+                        onClick = {
+                            copyToClipboard(
+                                context,
+                                finalPrompt(currentPlanWithChars(), sc),
+                                onCopied
+                            )
+                        },
+                        icon = Icons.Rounded.ContentCopy,
+                        style = StudioBtnStyle.SECONDARY,
+                        small = true,
+                        testTag = "copy_plan_scene_prompt_${sc.id}"
                     )
 
                     Spacer(Modifier.height(10.dp))
